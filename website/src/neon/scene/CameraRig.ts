@@ -56,6 +56,12 @@ export class ScrollOrbitCameraRig {
   private lastScrollProgress = 0;
   private heroOrbitAngle = 0;
 
+  private aspect = 1.6;
+  // Portrait framing: 0 on landscape, grows toward ~0.54 on a phone
+  // (390x844, aspect 0.46). Drives the wider FOV and the pull-back below.
+  private portraitBoost = 0;
+  private distFactor = 1;
+
   private tmpPos = new THREE.Vector3();
   private tmpTarget = new THREE.Vector3();
   private tmpOffset = new THREE.Vector3();
@@ -64,12 +70,23 @@ export class ScrollOrbitCameraRig {
   constructor(aspect: number) {
     // Narrow, steady FOV — no fish-eye, no zoom punch-ins
     this.camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 60);
+    this.setAspect(aspect);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
 
   setAspect(aspect: number) {
+    this.aspect = aspect;
     this.camera.aspect = aspect;
+    // Portrait (width < height): the 34 deg desktop FOV sees only a
+    // ~16 deg horizontal slice on a phone, so the 4.5 m car fills and
+    // clips the frame. Widen the vertical FOV (up to ~69 deg at
+    // 390x844) and pull the camera back along its view ray (~1.32x)
+    // so the whole car fits with margin. Landscape is untouched:
+    // aspect >= 1 keeps FOV 34 and distFactor 1 exactly.
+    this.portraitBoost = aspect < 1 ? 1 - aspect : 0;
+    this.camera.fov = 34 + this.portraitBoost * 65;
+    this.distFactor = 1 + this.portraitBoost * 0.6;
     this.camera.updateProjectionMatrix();
   }
 
@@ -132,6 +149,14 @@ export class ScrollOrbitCameraRig {
     // Apply user's interactive drag-orbit offset
     if (Math.abs(this.orbitYaw) > 0.0001 || Math.abs(this.orbitPitch) > 0.0001) {
       this.applyOrbitOffset(this.tmpPos, this.tmpTarget, this.orbitYaw, this.orbitPitch);
+    }
+
+    // Portrait framing: pull the camera back along its view ray so the
+    // whole car fits a narrow frame. Applied every frame from setAspect,
+    // so resize / orientation change reframes immediately.
+    if (this.distFactor > 1) {
+      this.tmpOffset.copy(this.tmpPos).sub(this.tmpTarget).multiplyScalar(this.distFactor);
+      this.tmpPos.copy(this.tmpTarget).add(this.tmpOffset);
     }
 
     // Clamp camera strictly inside tunnel walls so wall planes never clip

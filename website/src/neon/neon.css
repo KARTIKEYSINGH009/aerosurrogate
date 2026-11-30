@@ -130,6 +130,13 @@ body {
   color: var(--text-muted);
 }
 
+/* Top chrome wrapper: display:contents on desktop so the instrument bar
+   (fixed top-left) and beat nav (fixed top-right) keep their own spots.
+   On phones it becomes one fixed column holding both, stacked. */
+.hud-top {
+  display: contents;
+}
+
 /* Top-left instrument bar */
 .instrument-bar {
   position: fixed;
@@ -734,10 +741,21 @@ body {
 
 /* Mobile responsiveness: tunnel stays full-screen, panels stack below canvas, thumb-friendly sliders, zero overflow */
 @media (max-width: 768px) {
-  .instrument-bar {
+  /* Top chrome stacks: telemetry grid on top, section nav as a
+     horizontally scrollable row below it. Nothing clips off the edge. */
+  .hud-top {
+    position: fixed;
     top: 8px;
     left: 8px;
     right: 8px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .instrument-bar {
+    position: static;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
   }
@@ -753,20 +771,38 @@ body {
   }
 
   .beat-nav {
+    position: static;
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .beat-nav::-webkit-scrollbar {
     display: none;
   }
 
-  .wind-control-bar {
-    position: relative;
-    bottom: auto;
-    left: auto;
-    width: calc(100% - 24px);
-    margin: 0 auto 12px auto;
+  .beat-nav-btn {
+    flex: 0 0 auto;
   }
 
-  .hero-caption {
+  /* Wind controls stay pinned to the bottom on phones too. They were
+     position:relative, which dropped the panel to the top of the hero
+     beat where it painted over the fixed instrument bar (same z-index,
+     later in the DOM). Full-width bottom bar, like desktop but wider. */
+  .wind-control-bar {
     position: fixed;
     bottom: 12px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    margin: 0;
+  }
+
+  /* Hero caption sits above the bottom wind bar instead of under it. */
+  .hero-caption {
+    position: fixed;
+    bottom: 140px;
     width: calc(100% - 24px);
     white-space: normal;
     text-align: left;

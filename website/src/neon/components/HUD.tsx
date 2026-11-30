@@ -92,7 +92,9 @@ export const HUD: React.FC<HUDProps> = ({
 
   return (
     <>
-      {/* Persistent Top-Left Instrument Bar */}
+      {/* Persistent top chrome: telemetry + section flight bar.
+          On phones the two stack inside one fixed column (see .hud-top). */}
+      <div className="hud-top">
       <header className="instrument-bar" aria-label="Live aerodynamic telemetry">
         <div className="instrument-cell">
           <span className="label-mono">Cd</span>
@@ -142,6 +144,7 @@ export const HUD: React.FC<HUDProps> = ({
           </button>
         ))}
       </nav>
+      </div>
 
       {/* Short bottom-centre line in Hero Test Section (no giant headline) */}
       <div
