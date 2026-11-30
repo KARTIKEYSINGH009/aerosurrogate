@@ -18,7 +18,7 @@ export interface AirflowUpdateParams {
   cd: number;
   pressureMode: boolean;
   designParams: DesignParams;
-  /** Measured deformed 458 surface (48 bins, tunnel coords). When the car
+  /** Measured deformed coupe surface (48 bins, tunnel coords). When the car
    *  has not loaded yet this is empty and the analytical procedural
    *  profile is used as a fallback. */
   surfaceProfile?: SurfaceProfilePoint[];
@@ -288,7 +288,7 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
   const DEFAULT_VIEW = new THREE.Vector3(0.45, 0.25, 1).normalize();
 
   /**
-   * Car envelope for smoke attachment. Prefers the 458's measured deformed
+   * Car envelope for smoke attachment. Prefers the coupe's measured deformed
    * surface (48 bins, tunnel coords, from the FFD rig): the smoke rides the
    * real morphed body with the airflow's own clearance, so it can never
    * clip inside the car (the calibrator v2 laneHeightMaps fix, applied to

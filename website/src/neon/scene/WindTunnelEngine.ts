@@ -6,10 +6,10 @@
  * one renders into a contained canvas sized to its parent element, so it can
  * live inside the Virtual Wind Tunnel section.
  *
- * The car is now a single Ferrari 458 Italia (FFD, src/lib/ffd.ts): the F40
- * hero car and the morphing procedural car are gone. The 458 deforms live
+ * The car is now a single sports coupe (FFD, src/lib/ffd.ts): the F40
+ * hero car and the morphing procedural car are gone. The coupe deforms live
  * from the 6 Design Lab sliders, its wheels spin on their car-space axle,
- * and the ribbon smoke rides the 458's measured deformed surface instead
+ * and the ribbon smoke rides the coupe's measured deformed surface instead
  * of an analytical envelope.
  */
 import * as THREE from 'three';
@@ -90,7 +90,7 @@ export class WindTunnelEngine {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1b1d1f);
 
-    // Studio environment map: RoomEnvironment through PMREM gives the 458
+    // Studio environment map: RoomEnvironment through PMREM gives the coupe
     // paint something real to reflect. The GLB paint has roughness ~0, so
     // with flat lights only it had nothing to reflect and read as flat
     // red plastic. environmentIntensity stays low so the tunnel itself
@@ -107,7 +107,7 @@ export class WindTunnelEngine {
     this.tunnel = createTunnelEnvironment();
     this.scene.add(this.tunnel.group);
 
-    // The one car: Ferrari 458 Italia, FFD-deformed from the sliders.
+    // The one car: sports coupe, FFD-deformed from the sliders.
     // The GLB is mounted by Tunnel3D once it loads; until then the tunnel
     // renders empty (the smoke falls back to the analytical profile).
     this.car = createFfdCarRig();
@@ -129,7 +129,7 @@ export class WindTunnelEngine {
   }
 
   /**
-   * Public hook for the Ferrari 458 Italia glTF. Registers the FFD snapshot
+   * Public hook for the sports coupe glTF. Registers the FFD snapshot
    * (undeformed vertices + wheel nodes) so the sliders can deform it.
    */
   public mountCarGltf(gltfScene: THREE.Object3D) {
@@ -202,11 +202,11 @@ export class WindTunnelEngine {
     if (!motionPaused) {
       this.tunnel.update(effectiveDt, windSpeedKmh);
 
-      // Rotate the 458's wheels in sync with rolling road speed (bottom
+      // Rotate the coupe's wheels in sync with rolling road speed (bottom
       // moves +X). The FFD rig's wheel pivots spin on their car-space axle
       // (local X); the calibrator spins them the same way.
       const vMs = windSpeedKmh / 3.6;
-      // 458 tire radius ~0.34 m (wheel centre height 0.358 m).
+      // coupe tire radius ~0.34 m (wheel centre height 0.358 m).
       const wheelOmega = (vMs / 0.34) * 0.25;
       for (const w of this.car.wheels) {
         w.rotation.x -= wheelOmega * effectiveDt;
@@ -228,7 +228,7 @@ export class WindTunnelEngine {
 
     this.cameraRig.update(Math.min(dt || 0.016, 0.05), scrollProgress, motionPaused);
 
-    // Contact shadow follows the 458's deformed length (longtail stretch
+    // Contact shadow follows the coupe's deformed length (longtail stretch
     // extends the rear, so the shadow grows with car length).
     const halfLen = this.car.halfLength;
     this.tunnel.setCarShadowLength(halfLen);

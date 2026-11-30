@@ -156,11 +156,11 @@ export default function Tunnel() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <span className="label text-white/55">
               {mode === "hero"
-                ? "Ferrari 458 Italia · hero"
-                : "Ferrari 458 Italia · live morph"}
+                ? "Sports Coupe · hero"
+                : "Sports Coupe · live morph"}
             </span>
             <span className="label text-white/40">
-              One car — the 458 morphs with the sliders
+              One car — the coupe morphs with the sliders
             </span>
           </div>
 

@@ -160,7 +160,7 @@ export function Hero() {
     >
       <img
         src={heroImg}
-        alt="A Ferrari F40 in a wind tunnel test section with smoke ribbons flowing over the bodywork"
+        alt="A sports coupe in a wind tunnel test section with smoke ribbons flowing over the bodywork"
         className="absolute inset-0 h-full w-full object-cover object-[72%_58%]"
       />
       <div className="absolute inset-0 bg-[linear-gradient(102deg,rgba(12,13,16,0.95)_0%,rgba(12,13,16,0.82)_34%,rgba(12,13,16,0.3)_64%,rgba(12,13,16,0.6)_100%)]" />
@@ -798,7 +798,6 @@ export function Footer() {
           <span>
             Built by Kartikey Singh · DrivAerNet++ (MIT, NeurIPS 2024), CC BY-NC 4.0
           </span>
-          <span>Ferrari F40 model — Black Snow, Sketchfab, CC-BY-4.0</span>
         </div>
       </div>
     </footer>

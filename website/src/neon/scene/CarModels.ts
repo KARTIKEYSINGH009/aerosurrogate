@@ -1,12 +1,12 @@
 /**
  * Shared longitudinal height profile for the triplane figure and as the
- * smoke-envelope fallback before the 458 GLB loads.
+ * smoke-envelope fallback before the coupe GLB loads.
  * Car faces -X (nose at ~-2.25m, tail at ~+2.25m).
  *
  * The F40 hero rig and the procedural morphing car used to live here.
- * Both were removed when the Ferrari 458 Italia (FFD, src/lib/ffd.ts)
+ * Both were removed when the sports coupe (FFD, src/lib/ffd.ts)
  * became the one car everywhere: the hero profile and the procedural
- * loft are gone, and the smoke now rides the 458's measured deformed
+ * loft are gone, and the smoke now rides the coupe's measured deformed
  * surface instead of an analytical envelope.
  */
 import * as THREE from 'three';

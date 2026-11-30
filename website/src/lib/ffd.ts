@@ -1,15 +1,16 @@
 /**
- * Free-Form Deformation (FFD) car rig — the Ferrari 458 Italia as the one
- * car everywhere, replacing the F40 hero car and the procedural car.
+ * Free-Form Deformation (FFD) car rig — the de-logoed sports coupe
+ * (a 2016 Mustang GT with all badges and lettering removed) as the one
+ * car everywhere, replacing the Ferrari 458 Italia.
  *
  * Ported from the calibrator v2
- * (~/workspace/user/files/aerosurrogate_real_3d_car_model_calibrator__1.html):
+ * (~/workspace/user/files/aerosurrogate_2016_ford_mustang_gt_3d_calibrator.html):
  * it snapshots a real GLB mesh's vertices in car space, then deforms them
  * live per frame while explicitly SKIPPING wheel meshes, so the wheels stay
  * perfectly round. Two v2 fixes are carried over:
  *   1. isSteeringNode() (steer / volant / cockpit) strictly excludes the
  *      steering wheel from road-wheel detection — only the 4 exterior road
- *      wheels (wheel_fl, wheel_fr, wheel_rl, wheel_rr) are treated as wheels.
+ *      wheels are treated as wheels.
  *   2. The deformed upper-surface height is recorded per length bin
  *      (48 bins, the calibrator's laneHeightMaps idea generalized to one
  *      centreline profile) so the smoke envelope rides above the real
@@ -21,6 +22,13 @@
  * pinned to sample design F_S_WWC_WM_520, exactly like the ONNX model).
  * The calibrator's hand-written telemetry formula is NOT ported: every
  * number on the site still comes from the real ONNX joint MLP.
+ *
+ * The Mustang GLB is pre-rotated in the file so the nose faces -Z and
+ * scaled to ~4.78 m, matching this rig's car-space convention (the source
+ * model was ~6.49 m with the nose at +Z; see
+ * ~/workspace/mustang/delogo_mustang.py). Unlike the 458 Spider, the
+ * coupe has a real roof, so the roofHeight slider raises/lowers the roof
+ * itself rather than just the windscreen header and rear humps.
  *
  * Car space (calibrator convention): front faces -Z, rear +Z, width along
  * X, height along Y, ground at Y = 0. The rig root carries rotation.y =
@@ -88,7 +96,8 @@ function isWheelOrChild(obj: THREE.Object3D, root: THREE.Object3D): boolean {
     if (
       n.indexOf('wheel') !== -1 ||
       n.indexOf('tire') !== -1 ||
-      n.indexOf('tyre') !== -1
+      n.indexOf('tyre') !== -1 ||
+      n.indexOf('rim') !== -1
     ) {
       return true;
     }
@@ -118,8 +127,8 @@ function sliderT(key: DesignParamKey, value: number): number {
  * slider range gives a clearly visible but believable deformation:
  *   rearWindowAngle -> rear-deck taper (calibrator -100..100, we use ±60)
  *   roofHeight      -> greenhouse crown (calibrator -15..20%, we use ±15;
- *                      the 458 is a Spider, so this raises/lowers the
- *                      windscreen header and rear humps, not a roof)
+ *                      the coupe has a real roof, so this raises/lowers
+ *                      the roof itself)
  *   windscreenAngle -> windscreen slope band (new, ±1 normalised)
  *   carLength       -> rear-overhang stretch (calibrator -15..35%, we use ±20)
  *   diffuserAngle   -> rear diffuser ramp rise (new, ±1 normalised)
@@ -156,13 +165,13 @@ interface DeformableMesh {
 
 export function createFfdCarRig(): FfdCarRig {
   const root = new THREE.Group();
-  root.name = 'FFD_458_ROOT';
+  root.name = 'FFD_MUSTANG_ROOT';
 
   let deformableMeshes: DeformableMesh[] = [];
   let wheelNodes: THREE.Group[] = [];
-  let baseBounds = { minX: -0.97, maxX: 0.97, minY: 0, maxY: 1.21, minZ: -2.26, maxZ: 2.26 };
+  let baseBounds = { minX: -1.05, maxX: 1.05, minY: 0, maxY: 1.35, minZ: -2.39, maxZ: 2.39 };
   let loaded = false;
-  let halfLength = 2.26;
+  let halfLength = 2.39;
   let surfaceProfile: SurfaceProfilePoint[] = [];
   let lastNormalRecompute = 0;
   let mountedScene: THREE.Object3D | null = null;
@@ -215,7 +224,7 @@ export function createFfdCarRig(): FfdCarRig {
     }
 
     // Normalise real-world scale if the model is in cm/mm or tiny units
-    // (target ~4.55 m length). The 458 is already ~4.52 m, so this is a
+    // (target ~4.55 m length). The coupe is already ~4.78 m, so this is a
     // no-op for it.
     const longest = Math.max(size.x, size.y, size.z);
     if (longest > 0.001 && (longest < 2.2 || longest > 8.5)) {
@@ -248,21 +257,26 @@ export function createFfdCarRig(): FfdCarRig {
     root.rotation.y = Math.PI / 2;
     root.updateMatrixWorld(true);
 
-    // Find ONLY the 4 exterior road wheel groups (v2: strictly exclude
-    // the steering wheel). The 458 names them wheel_fl / wheel_fr /
-    // wheel_rl / wheel_rr.
+    // Find ONLY the 4 exterior road wheel assemblies (v2: strictly
+    // exclude the steering wheel). The coupe names its wheel parts
+    // 'Wheel back/front L/R', 'Wheel_Tyre_Plane.*' and
+    // 'Wheel_Disk_Circle.*' — all leaf meshes, so the calibrator's rule
+    // applies: any wheel-named node whose parent is not itself a wheel.
+    // (The 458's groups had children; the coupe's parts do not, so the
+    // old children.length > 0 test would find no wheels at all.)
     const wheelNamesFound = new Set<string>();
     root.traverse((obj) => {
       const n = (obj.name || '').toLowerCase();
       if (isSteeringNode(n)) return;
-      const isExactRoadWheel =
-        n === 'wheel_fl' || n === 'wheel_fr' || n === 'wheel_rl' || n === 'wheel_rr';
-      const isGenericRoadWheel =
-        (n.indexOf('wheel') !== -1 || n.indexOf('tire') !== -1 || n.indexOf('tyre') !== -1) &&
-        obj.children &&
-        obj.children.length > 0 &&
-        !isWheelOrChild(obj.parent as THREE.Object3D, root);
-      if ((isExactRoadWheel || isGenericRoadWheel) && !wheelNamesFound.has(obj.uuid)) {
+      const hasWheelName =
+        n.indexOf('wheel') !== -1 ||
+        n.indexOf('tire') !== -1 ||
+        n.indexOf('tyre') !== -1;
+      if (
+        hasWheelName &&
+        !isWheelOrChild(obj.parent as THREE.Object3D, root) &&
+        !wheelNamesFound.has(obj.uuid)
+      ) {
         wheelNamesFound.add(obj.uuid);
         wheelNodes.push(obj as THREE.Group);
       }
@@ -278,9 +292,9 @@ export function createFfdCarRig(): FfdCarRig {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
-      // Paint / glass response to the tunnel environment map. The 458's
-      // body mesh is named 'body'; its paint gets a glossy clearcoat
-      // response, the glass goes transparent.
+      // Paint / glass response to the tunnel environment map. The coupe's
+      // body paint is the 'Car paint' material; its paint gets a glossy
+      // clearcoat response, the glass goes transparent.
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       mats.forEach((m) => {
         if (!m) return;
@@ -306,7 +320,12 @@ export function createFfdCarRig(): FfdCarRig {
             }
           }
         }
-        if (mName === 'glass' || oName === 'glass') {
+        if (
+          mName.indexOf('glass') !== -1 ||
+          mName.indexOf('window') !== -1 ||
+          oName.indexOf('glass') !== -1 ||
+          oName.indexOf('window') !== -1
+        ) {
           m.transparent = true;
           m.opacity = 0.72;
           const std = m as THREE.MeshStandardMaterial;
@@ -405,8 +424,7 @@ export function createFfdCarRig(): FfdCarRig {
         // cy += rideM;
 
         // 3. Roofline crown (upper greenhouse smoothly above beltline).
-        //    On the Spider there is no roof: this raises/lowers the
-        //    windscreen header and the rear humps instead.
+        //    On the coupe this raises/lowers the roof itself.
         const roofWeight = smoothstep(0.42, 0.78, uY);
         cy += roofWeight * roofScale * spanY * 0.58;
 
