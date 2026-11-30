@@ -42,7 +42,8 @@ const NEUTRAL_GREY = new THREE.Color(0xd5d8d6);
  * The old system drew 28 hard THREE.Line filaments over the car. Even at
  * low opacity they read as white wires tangling into a knot in the wake.
  * This system keeps the exact same analytical trajectories (surface-hugging
- * paths over bonnet/roof that query the car's live height profile, underbody
+ * paths over bonnet/roof that query the car's live height profile, side lanes
+ * just outside the body that wrap around the fenders and doors, underbody
  * lines exiting through the diffuser, separation at the rear glass into a
  * Cd-scaled wake) but renders the flow as smoke: one THREE.Points cloud of
  * soft billboards advected along those trajectories. Each puff is born small
@@ -57,13 +58,34 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
 
   const defs: StreamlineDef[] = [];
 
-  // Over-body & side-body flow paths (concentrated near centreline & cabin).
+  // Over-body flow paths: centre lanes that ride up over the bonnet and roof
+  // (concentrated near centreline & cabin), plus a low row over the nose.
   const zCols = isMobile ? [-0.62, -0.22, 0.22, 0.62] : [-0.8, -0.45, -0.12, 0.12, 0.45, 0.8];
-  const yRows = isMobile ? [0.46, 0.78, 1.12] : [0.42, 0.72, 1.05, 1.38];
+  const yRows = isMobile ? [0.32, 0.62, 0.95, 1.3] : [0.3, 0.55, 0.85, 1.15, 1.45];
 
   let idx = 0;
   for (const zBase of zCols) {
     for (const yBase of yRows) {
+      defs.push({
+        zBase,
+        yBase,
+        underbody: false,
+        phase: idx * 0.71,
+        vortexSign: zBase >= 0 ? 1 : -1,
+      });
+      idx++;
+    }
+  }
+
+  // Side-body flow paths: lanes just outside the car's half-width (~0.95)
+  // that wrap around the fenders and doors, so the airflow reads along the
+  // flanks instead of only over the roof. They never ride over the roof;
+  // they bulge out around the widest part of the body and ease back in
+  // behind the car (see the side branch in the trajectory loop).
+  const sideZ = isMobile ? [-1.05, 1.05] : [-1.18, -1.0, 1.0, 1.18];
+  const sideY = isMobile ? [0.35, 0.7, 1.05] : [0.3, 0.6, 0.9, 1.15];
+  for (const zBase of sideZ) {
+    for (const yBase of sideY) {
       defs.push({
         zBase,
         yBase,
@@ -109,12 +131,13 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
   }));
 
   // ---- Smoke puffs -------------------------------------------------------
-  // 46 puffs per path on desktop (28 paths = 1,288 puffs), 26 on mobile.
-  // Spacing along the 18 m tunnel is ~0.39 m; laminar puffs are ~0.5 m wide
-  // so neighbouring puffs overlap and merge into continuous streams instead
-  // of a bead chain. Puffs bunch where the flow is slow (wake) and stretch
-  // where it is fast (roof), which is exactly how real smoke behaves.
-  const puffsPerLine = isMobile ? 26 : 46;
+  // 46 puffs per path on desktop (50 paths = 2,300 puffs), 24 on mobile
+  // (25 paths = 600 puffs). Spacing along the 18 m tunnel is ~0.39 m;
+  // laminar puffs are ~0.5 m wide so neighbouring puffs overlap and merge
+  // into continuous streams instead of a bead chain. Puffs bunch where the
+  // flow is slow (wake) and stretch where it is fast (roof), which is
+  // exactly how real smoke behaves.
+  const puffsPerLine = isMobile ? 24 : 46;
   const totalPuffs = defs.length * puffsPerLine;
   const puffT = new Float32Array(totalPuffs);
   const puffSeed = new Float32Array(totalPuffs);
@@ -338,52 +361,84 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
             isStag = Math.exp(-distNose * distNose * 3.8) * nearCenter * nearLow;
           }
 
-          // 2. Smooth body attachment over bonnet & roof
-          if (x > -2.75 && x < 2.28 && Math.abs(def.zBase) < 1.15) {
-            const influenceZ = Math.max(0, 1 - Math.abs(def.zBase) / 1.15);
-            const aheadRamp = THREE.MathUtils.smoothstep(x, -2.75, -2.05);
-            const clearance = 0.065 + Math.max(0, def.yBase - 0.45) * 0.48;
-            const targetY = env.inWidth ? env.yTop + clearance : def.yBase + 0.12 * influenceZ;
-            const liftAmount = aheadRamp * influenceZ;
-            y = Math.max(def.yBase, THREE.MathUtils.lerp(def.yBase, targetY, liftAmount));
-
-            // Gentle lateral displacement around nose & fenders
-            const latPush =
-              Math.sin(THREE.MathUtils.clamp((x + 2.5) / 4.8, 0, 1) * Math.PI) *
-              0.11 *
-              Math.sign(def.zBase || 0.001) *
-              Math.max(0, 1 - def.yBase / 1.4);
-            z += latPush;
-
-            // Fast air acceleration over roof crown
-            if (x > -0.6 && x < 1.25 && y > 1.0 && y < 1.85) {
-              speedRatio = 1.38;
+          if (Math.abs(def.zBase) >= 0.95) {
+            // Side-body flow: lanes just outside the body that wrap around
+            // the fenders and doors. They never ride over the roof; instead
+            // they bulge outward around the widest part of the body and ease
+            // back in behind the car, churning into the wake.
+            if (x > -2.6 && x < 2.3) {
+              const bump = Math.sin(
+                THREE.MathUtils.clamp((x + 2.6) / 4.9, 0, 1) * Math.PI,
+              );
+              // Wider bulge for low paths (around splitter/fenders), less up high.
+              const bulge = bump * (0.22 - Math.min(0.12, def.yBase * 0.08));
+              z += Math.sign(def.zBase || 0.001) * bulge;
+              // Low side paths dip slightly around the splitter.
+              if (def.yBase < 0.55) y -= bump * 0.05;
             }
-          }
+            // Behind the car, churn into the wake like the centre lanes.
+            if (x > separationX && def.yBase < 1.42) {
+              const dx = x - separationX;
+              const wakeGrow = THREE.MathUtils.smoothstep(dx, 0, 1.35);
+              const wakeDecay = Math.exp(-Math.max(0, dx - 1.5) * 0.14);
+              const intensity = wakeGrow * wakeDecay;
+              const theta = dx * swirlFreq - flowPhase * 7.4 + def.phase;
+              const vortexY = Math.sin(theta) * wakeAmp * intensity * 0.8;
+              const vortexZ =
+                Math.cos(theta) * wakeSpread * intensity * def.vortexSign * 0.8;
+              y = Math.max(0.1, y + vortexY);
+              z += vortexZ;
+              isWake = THREE.MathUtils.clamp(intensity * 1.1, 0, 1);
+              speedRatio = THREE.MathUtils.lerp(speedRatio, 0.5, isWake);
+            }
+          } else {
+            // 2. Smooth body attachment over bonnet & roof
+            if (x > -2.75 && x < 2.28 && Math.abs(def.zBase) < 1.15) {
+              const influenceZ = Math.max(0, 1 - Math.abs(def.zBase) / 1.15);
+              const aheadRamp = THREE.MathUtils.smoothstep(x, -2.75, -2.05);
+              const clearance = 0.065 + Math.max(0, def.yBase - 0.45) * 0.48;
+              const targetY = env.inWidth ? env.yTop + clearance : def.yBase + 0.12 * influenceZ;
+              const liftAmount = aheadRamp * influenceZ;
+              y = Math.max(def.yBase, THREE.MathUtils.lerp(def.yBase, targetY, liftAmount));
 
-          // 3. Separation at rear glass -> swirling turbulent wake scaled by Cd
-          if (x > separationX && Math.abs(def.zBase) < 1.05 && def.yBase < 1.42) {
-            const dx = x - separationX;
-            const wakeGrow = THREE.MathUtils.smoothstep(dx, 0, 1.35);
-            const wakeDecay = Math.exp(-Math.max(0, dx - 1.5) * 0.14);
-            const intensity = wakeGrow * wakeDecay * (1 - Math.abs(def.zBase) / 1.25);
+              // Gentle lateral displacement around nose & fenders
+              const latPush =
+                Math.sin(THREE.MathUtils.clamp((x + 2.5) / 4.8, 0, 1) * Math.PI) *
+                0.11 *
+                Math.sign(def.zBase || 0.001) *
+                Math.max(0, 1 - def.yBase / 1.4);
+              z += latPush;
 
-            // Counter-rotating trailing vortex pair + shedding oscillation
-            const theta = dx * swirlFreq - flowPhase * 7.4 + def.phase;
-            const vortexY = Math.sin(theta) * wakeAmp * intensity;
-            const vortexZ = Math.cos(theta) * wakeSpread * intensity * def.vortexSign;
+              // Fast air acceleration over roof crown
+              if (x > -0.6 && x < 1.25 && y > 1.0 && y < 1.85) {
+                speedRatio = 1.38;
+              }
+            }
 
-            // Wake vertical expansion increases with higher Cd
-            const downwashY = THREE.MathUtils.lerp(
-              y,
-              Math.max(0.28, def.yBase + 0.15 + cdNorm * 0.34),
-              THREE.MathUtils.smoothstep(dx, 0, 2.2) * 0.72,
-            );
+            // 3. Separation at rear glass -> swirling turbulent wake scaled by Cd
+            if (x > separationX && Math.abs(def.zBase) < 1.05 && def.yBase < 1.42) {
+              const dx = x - separationX;
+              const wakeGrow = THREE.MathUtils.smoothstep(dx, 0, 1.35);
+              const wakeDecay = Math.exp(-Math.max(0, dx - 1.5) * 0.14);
+              const intensity = wakeGrow * wakeDecay * (1 - Math.abs(def.zBase) / 1.25);
 
-            y = Math.max(0.1, downwashY + vortexY);
-            z += vortexZ;
-            isWake = THREE.MathUtils.clamp(intensity * 1.25, 0, 1);
-            speedRatio = THREE.MathUtils.lerp(speedRatio, 0.45, isWake);
+              // Counter-rotating trailing vortex pair + shedding oscillation
+              const theta = dx * swirlFreq - flowPhase * 7.4 + def.phase;
+              const vortexY = Math.sin(theta) * wakeAmp * intensity;
+              const vortexZ = Math.cos(theta) * wakeSpread * intensity * def.vortexSign;
+
+              // Wake vertical expansion increases with higher Cd
+              const downwashY = THREE.MathUtils.lerp(
+                y,
+                Math.max(0.28, def.yBase + 0.15 + cdNorm * 0.34),
+                THREE.MathUtils.smoothstep(dx, 0, 2.2) * 0.72,
+              );
+
+              y = Math.max(0.1, downwashY + vortexY);
+              z += vortexZ;
+              isWake = THREE.MathUtils.clamp(intensity * 1.25, 0, 1);
+              speedRatio = THREE.MathUtils.lerp(speedRatio, 0.45, isWake);
+            }
           }
         }
 
@@ -459,6 +514,10 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
         const grow = THREE.MathUtils.smoothstep(t, 0, 0.6);
         let size = (0.2 + 0.34 * grow) * puffSeed[pIdx];
         size *= 1 + wake * 1.2;
+        // Side-body puffs run slightly smaller: the side lanes sit close
+        // together (z 1.0 vs 1.18, y rows 0.3 apart) and would otherwise
+        // stack into a white veil over the car's flank.
+        if (Math.abs(def.zBase) >= 0.95) size *= 0.85;
         puffSize[pIdx] = size;
 
         // Alpha: fade in at the intake, hold through the body, dissolve
@@ -480,7 +539,11 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
         // fog wall. Laminar puffs are fast and spread ~0.39 m apart, so
         // they accumulate far less than the bunching wake puffs.
         const laminarBoost = 1 + (1 - wake) * 1.1;
-        puffAlpha[pIdx] = alpha * (pressureMode ? 0.18 : 0.13) * laminarBoost;
+        // Side-body puffs are a touch fainter for the same reason as the
+        // smaller size above: keep the flank streams legible without
+        // fogging the paint.
+        const sideFade = Math.abs(def.zBase) >= 0.95 ? 0.8 : 1;
+        puffAlpha[pIdx] = alpha * (pressureMode ? 0.18 : 0.13) * laminarBoost * sideFade;
       }
     }
 
