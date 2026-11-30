@@ -91,6 +91,12 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     // Load the Draco-compressed Ferrari F40 hero car into the hero slot.
+    // The model ships as base64 text (public/models/ferrari-f40.glb.b64),
+    // decoded here and parsed, because the repo push tooling cannot carry
+    // binary files. Likewise the Draco decoder runs in its JS form
+    // (decoderConfig type 'js'): the .wasm decoder is binary too, so the
+    // self-hosted /draco/draco_decoder.js is used instead. One-time load,
+    // the JS decoder is slower than wasm but the car is decoded once.
     // The file is Z-up in mesh coords, but the Sketchfab root node already
     // rotates it -90 deg about X into Y-up, so in the scene the length runs
     // along Z with the nose at +Z. One Y turn of -90 deg points the nose to
@@ -102,20 +108,28 @@ export const App: React.FC = () => {
     let heroLoadCancelled = false;
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('/draco/');
+    dracoLoader.setDecoderConfig({ type: 'js' });
     const gltfLoader = new GLTFLoader();
     gltfLoader.setDRACOLoader(dracoLoader);
-    gltfLoader.load(
-      '/models/ferrari-f40.glb',
-      (gltf) => {
+    fetch('/models/ferrari-f40.glb.b64')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .then((b64) => {
+        const bin = atob(b64.replace(/\s/g, ''));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return gltfLoader.parseAsync(bytes.buffer, '');
+      })
+      .then((gltf) => {
         if (heroLoadCancelled) return;
         gltf.scene.rotation.y = -Math.PI / 2;
         engine.mountHeroGltf(gltf.scene);
-      },
-      undefined,
-      (err) => {
+      })
+      .catch((err) => {
         console.error('Failed to load Ferrari F40 hero model:', err);
-      },
-    );
+      });
 
     return () => {
       heroLoadCancelled = true;
