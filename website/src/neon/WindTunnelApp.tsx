@@ -51,9 +51,12 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  // Derive active beat (0..5) and car swap (Hero in beats 0-2, Procedural in beats 3-5)
+  // Derive active beat (0..5) and car swap (Hero in beats 0-2, Procedural in beats 3-5).
+  // The Design Lab panel becomes active at scrollProgress 2.5 (round -> 3),
+  // so the car swaps just before that (2.45), not after (2.65): at 2.65 the
+  // panel was up while the F40 was still on screen.
   const activeBeat = Math.min(5, Math.max(0, Math.round(scrollProgress)));
-  const carMode: CarDisplayMode = scrollProgress >= 2.65 ? 'procedural' : 'hero';
+  const carMode: CarDisplayMode = scrollProgress >= 2.45 ? 'procedural' : 'hero';
 
   // Compute live aero predictions from the in-browser ONNX joint MLP
   const designPred = predictAero(designParams);

@@ -538,6 +538,89 @@ export function createHeroCarRig(): HeroCarRig {
 }
 
 /**
+ * Proper alloy wheel for the procedural car: rounded lathe-profile tire,
+ * silver rim face with seven recessed spokes and a hub, instead of the
+ * old black cylinder with a flat star disc. Spins around +Z like the
+ * hero wheels. Reads as a real alloy wheel from either side.
+ */
+function createProceduralWheel(radius: number, width: number): THREE.Group {
+  const wheel = new THREE.Group();
+
+  // Rounded tire cross-section, revolved around the axle.
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x17181a,
+    roughness: 0.95,
+    metalness: 0.0,
+    envMapIntensity: 0.15,
+  });
+  const hw = width / 2;
+  const profile: THREE.Vector2[] = [
+    new THREE.Vector2(radius * 0.58, -hw),
+    new THREE.Vector2(radius * 0.86, -hw),
+    new THREE.Vector2(radius * 0.97, -hw * 0.82),
+    new THREE.Vector2(radius, -hw * 0.4),
+    new THREE.Vector2(radius, hw * 0.4),
+    new THREE.Vector2(radius * 0.97, hw * 0.82),
+    new THREE.Vector2(radius * 0.86, hw),
+    new THREE.Vector2(radius * 0.58, hw),
+  ];
+  const tire = new THREE.Mesh(new THREE.LatheGeometry(profile, 28), tireMat);
+  tire.rotation.x = Math.PI / 2;
+  wheel.add(tire);
+
+  // Silver rim face disc, slightly thinner than the spokes so they read.
+  // Kept only semi-metallic: a near-mirror metal reflects this dark
+  // tunnel and renders black, so the diffuse component has to carry the
+  // silver. (First version used metalness 0.9 and the rims went black.)
+  // NOTE: no dark inner barrel here. The first version had a solid barrel
+  // cylinder the same radius as the rim face (0.6r) and wider than the
+  // spokes, so it swallowed both and the wheels rendered as black discs.
+  // The solid rim face already covers the tire's sidewall opening.
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xccd0d4,
+    roughness: 0.35,
+    metalness: 0.45,
+    envMapIntensity: 1.0,
+  });
+  const rimFace = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.6, radius * 0.6, width * 0.1, 24),
+    rimMat,
+  );
+  rimFace.rotation.x = Math.PI / 2;
+  wheel.add(rimFace);
+
+  // Seven slim spokes, recessed inside the tire sidewalls, protruding a
+  // hair past the rim face on both sides so they read from either side.
+  const spokeMat = new THREE.MeshStandardMaterial({
+    color: 0xd8dbde,
+    roughness: 0.35,
+    metalness: 0.45,
+    envMapIntensity: 0.9,
+  });
+  for (let i = 0; i < 7; i++) {
+    const spoke = new THREE.Mesh(
+      new THREE.BoxGeometry(radius * 0.52, 0.075, width * 0.14),
+      spokeMat,
+    );
+    spoke.position.x = radius * 0.31;
+    const pivot = new THREE.Group();
+    pivot.rotation.z = (i * Math.PI * 2) / 7;
+    pivot.add(spoke);
+    wheel.add(pivot);
+  }
+
+  // Hub cap.
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.13, radius * 0.13, width * 0.18, 16),
+    spokeMat,
+  );
+  hub.rotation.x = Math.PI / 2;
+  wheel.add(hub);
+
+  return wheel;
+}
+
+/**
  * PROCEDURAL MORPHING CAR (Design Lab & Optimizer)
  * Clean, unbranded light-grey fastback silhouette — zero badges, zero textures.
  * Reshapes live in place from the 6 geometry parameters.
@@ -575,15 +658,67 @@ export function createProceduralCarRig(): ProceduralCarRig {
   bodyGeo.setAttribute('position', posAttr);
   bodyGeo.setIndex(indices);
 
-  // Flat light grey unbranded surface so aerodynamic form reads cleanly
+  // Deep green glossy paint: the site's single accent (#166B45) as car
+  // paint, so the design-lab car reads as a real car next to the red F40.
+  // Low roughness + env map response gives it the same studio reflections
+  // the F40 paint gets; it stays glossy after every morph (material is
+  // set once, updateGeometry only rewrites vertex positions).
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0xd4d7d4,
-    roughness: 0.78,
-    metalness: 0.0,
-    envMapIntensity: 0.55,
+    color: 0x166b45,
+    roughness: 0.22,
+    metalness: 0.45,
+    envMapIntensity: 1.0,
   });
   const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
   root.add(bodyMesh);
+
+  // Dark glass canopy band over the cabin (windshield, side glass, rear
+  // glass in one lofted strip that hugs the body surface). Same ring math
+  // as the body, upper band only (cosA >= 0.44), offset proud of the
+  // paint so it never z-fights. Rebuilt from the params on every
+  // morph, exactly like the body loft.
+  // NOTE: 20 ring points, not 10, and a 12 mm / 2% offset. The first
+  // version used 10 points and a 6 mm offset, and the coarse chords sagged
+  // inside the body's curve between vertices, so only a thin strip at
+  // the beltline and a line at the roof edge ever showed (found with a
+  // temporary magenta material, screenshots mag-50/mag-75).
+  const glassStations = 14;
+  const glassRingPts = 20;
+  const glassStride = glassRingPts + 1;
+  const glassVertCount = (glassStations + 1) * glassStride;
+  const glassPositions = new Float32Array(glassVertCount * 3);
+  const glassIndices: number[] = [];
+  for (let i = 0; i < glassStations; i++) {
+    for (let j = 0; j < glassRingPts; j++) {
+      const a = i * glassStride + j;
+      const b = (i + 1) * glassStride + j;
+      const c = (i + 1) * glassStride + (j + 1);
+      const d = i * glassStride + (j + 1);
+      glassIndices.push(a, b, d, b, c, d);
+    }
+  }
+  const glassGeo = new THREE.BufferGeometry();
+  const glassPosAttr = new THREE.BufferAttribute(glassPositions, 3);
+  glassPosAttr.setUsage(THREE.DynamicDrawUsage);
+  glassGeo.setAttribute('position', glassPosAttr);
+  glassGeo.setIndex(glassIndices);
+  // DoubleSide is required, not cosmetic: this loft strip shares the
+  // body's winding, which faces away from the +z beat cameras, so with
+  // FrontSide the canopy was culled outright (proved by the orange
+  // DoubleSide test, which showed the full canopy at once). three.js
+  // flips the normal for back faces under DoubleSide, so lighting stays
+  // correct. The body itself survives FrontSide only because it is a
+  // closed solid whose far wall faces the camera; the open glass strip
+  // has no such fallback.
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x1b2126,
+    roughness: 0.15,
+    metalness: 0.55,
+    envMapIntensity: 1.6,
+    side: THREE.DoubleSide,
+  });
+  const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+  root.add(glassMesh);
 
   // Rear diffuser flap that pivots visibly with diffuserAngle
   const diffuserMat = new THREE.MeshStandardMaterial({
@@ -595,16 +730,70 @@ export function createProceduralCarRig(): ProceduralCarRig {
   const diffuserPlate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.035, 1.46), diffuserMat);
   root.add(diffuserPlate);
 
-  // Four clean unbranded wheels
+  // Four proper alloy wheels (rounded tire, silver 7-spoke rim).
   const wheels: THREE.Group[] = [];
   const baseWheelX = [-1.35, -1.35, 1.35, 1.35];
   const wheelZ = [0.84, -0.84, 0.84, -0.84];
   const r = 0.34;
   for (let i = 0; i < 4; i++) {
-    const w = createWheel(r, 0.25, false);
+    const w = createProceduralWheel(r, 0.25);
     w.position.set(baseWheelX[i], r, wheelZ[i]);
     root.add(w);
     wheels.push(w);
+  }
+
+  // Detail meshes, all positioned from the live profile in
+  // updateGeometry so they survive every morph. Restrained on purpose:
+  // this is a design-lab model, not a second hero car.
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0xe8e4d8,
+    roughness: 0.15,
+    metalness: 0.1,
+    emissive: 0xfff6d8,
+    emissiveIntensity: 0.35,
+    envMapIntensity: 1.2,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0x8a1216,
+    roughness: 0.3,
+    metalness: 0.1,
+    emissive: 0x8f1a20,
+    emissiveIntensity: 0.3,
+    envMapIntensity: 0.8,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1c1e,
+    roughness: 0.88,
+    metalness: 0.0,
+    envMapIntensity: 0.4,
+  });
+
+  // Headlight lenses, sunk halfway into the nose so they sit on the slope.
+  const headlights: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.3), lensMat);
+    lens.position.z = side * 0.52;
+    root.add(lens);
+    headlights.push(lens);
+  }
+
+  // Taillight strip across the tail.
+  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 1.15), tailMat);
+  root.add(tailLight);
+
+  // Nose intake grille + front splitter.
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 1.05), trimMat);
+  root.add(grille);
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 1.7), trimMat);
+  root.add(splitter);
+
+  // Side mirrors in body paint.
+  const mirrors: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) {
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.16), bodyMat);
+    mirror.position.z = side * 0.98;
+    root.add(mirror);
+    mirrors.push(mirror);
   }
 
   const updateGeometry = (params: DesignParams) => {
@@ -664,6 +853,54 @@ export function createProceduralCarRig(): ProceduralCarRig {
     const tailProfile = evaluateProceduralProfile(0.92, params);
     diffuserPlate.position.set(tailProfile.x - 0.08, tailProfile.yBottom + 0.02, 0);
     diffuserPlate.rotation.z = THREE.MathUtils.degToRad(10 + params.diffuserAngle * 0.9);
+
+    // Glass canopy: upper band of the cabin loft, a hair proud of the paint.
+    const glassU0 = 0.4;
+    const glassU1 = 0.68;
+    const a0 = Math.acos(0.44);
+    let gptr = 0;
+    for (let i = 0; i <= glassStations; i++) {
+      const u = glassU0 + (i / glassStations) * (glassU1 - glassU0);
+      const p = evaluateProceduralProfile(u, params);
+      const yBeltG = Math.min(p.yTop - 0.05, 0.76 + (params.roofHeight / 1000) * 0.15);
+      for (let j = 0; j <= glassRingPts; j++) {
+        const angle = -a0 + (j / glassRingPts) * 2 * a0;
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const t = Math.max(0.44, cosA);
+        const s = (t - 0.44) / 0.56;
+        const tumblehome = u > 0.25 && u < 0.92 ? 0.74 : 0.9;
+        const z =
+          sinA *
+          p.halfWidth *
+          THREE.MathUtils.lerp(1.0, tumblehome, Math.pow(s, 1.15)) *
+          1.02;
+        const y = THREE.MathUtils.lerp(yBeltG, p.yTop, Math.pow(s, 0.8)) + 0.012;
+        glassPositions[gptr++] = p.x;
+        glassPositions[gptr++] = y;
+        glassPositions[gptr++] = z;
+      }
+    }
+    glassPosAttr.needsUpdate = true;
+    glassGeo.computeVertexNormals();
+
+    // Details follow the live profile.
+    const pNose = evaluateProceduralProfile(0.03, params);
+    for (let k = 0; k < 2; k++) {
+      headlights[k].position.set(pNose.x + 0.01, pNose.yTop - 0.1, (k === 0 ? -1 : 1) * 0.52);
+    }
+    const pTail = evaluateProceduralProfile(0.97, params);
+    tailLight.position.set(pTail.x + 0.01, pTail.yTop - 0.15, 0);
+    const pGrille = evaluateProceduralProfile(0.02, params);
+    grille.position.set(pGrille.x + 0.01, pGrille.yBottom + 0.1, 0);
+    const pSplit = evaluateProceduralProfile(0.05, params);
+    splitter.position.set(pSplit.x - 0.05, 0.14, 0);
+    const pMir = evaluateProceduralProfile(0.44, params);
+    const mirY =
+      Math.min(pMir.yTop - 0.05, 0.76 + (params.roofHeight / 1000) * 0.15) + 0.16;
+    for (let k = 0; k < 2; k++) {
+      mirrors[k].position.set(pMir.x, mirY, (k === 0 ? -1 : 1) * (pMir.halfWidth * 0.98 + 0.05));
+    }
   };
 
   updateGeometry(DEFAULT_DESIGN_PARAMS);
