@@ -1,13 +1,21 @@
+/**
+ * Embedded wind-tunnel engine for the AeroSurrogate site.
+ *
+ * Ported from the Next.js site's src/neon/scene/WindTunnelEngine.ts with one
+ * change: the original is a full-screen experience sized to the window; this
+ * one renders into a contained canvas sized to its parent element, so it can
+ * live inside the Virtual Wind Tunnel section.
+ *
+ * The car is now a single Ferrari 458 Italia (FFD, src/lib/ffd.ts): the F40
+ * hero car and the morphing procedural car are gone. The 458 deforms live
+ * from the 6 Design Lab sliders, its wheels spin on their car-space axle,
+ * and the ribbon smoke rides the 458's measured deformed surface instead
+ * of an analytical envelope.
+ */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DesignParams, DEFAULT_DESIGN_PARAMS } from '../data/constants';
-import {
-  CarDisplayMode,
-  createHeroCarRig,
-  createProceduralCarRig,
-  HeroCarRig,
-  ProceduralCarRig,
-} from './CarModels';
+import { createFfdCarRig, type FfdCarRig } from '@/lib/ffd';
 import { createTunnelEnvironment, TunnelRig } from './TunnelEnvironment';
 import { createAirflowSystem, AirflowRig } from './AirflowSystem';
 import { ScrollOrbitCameraRig } from './CameraRig';
@@ -17,7 +25,6 @@ export interface EngineStateInput {
   windSpeedKmh: number;
   cd: number;
   pressureMode: boolean;
-  carMode: CarDisplayMode;
   designParams: DesignParams;
   motionPaused: boolean;
 }
@@ -34,8 +41,7 @@ export class WindTunnelEngine {
   private cameraRig: ScrollOrbitCameraRig;
   private tunnel: TunnelRig;
   private airflow: AirflowRig;
-  private heroCar: HeroCarRig;
-  private proceduralCar: ProceduralCarRig;
+  private car: FfdCarRig;
 
   private canvas: HTMLCanvasElement;
   private envTexture: THREE.Texture | null = null;
@@ -43,13 +49,13 @@ export class WindTunnelEngine {
   private lastTime = 0;
   private elapsed = 0;
   private stagnationWorld = new THREE.Vector3(-2.26, 0.46, 0);
+  private resizeObserver: ResizeObserver | null = null;
 
   private state: EngineStateInput = {
     scrollProgress: 0,
     windSpeedKmh: 110,
     cd: 0.25,
     pressureMode: false,
-    carMode: 'hero',
     designParams: DEFAULT_DESIGN_PARAMS,
     motionPaused: false,
   };
@@ -64,7 +70,10 @@ export class WindTunnelEngine {
     this.canvas = canvas;
     this.onStagnationMove = onStagnationMove;
 
-    const isMobile = window.innerWidth <= 768;
+    const parent = canvas.parentElement;
+    const cw = parent?.clientWidth ?? window.innerWidth;
+    const ch = parent?.clientHeight ?? window.innerHeight;
+    const isMobile = cw <= 768;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -72,7 +81,7 @@ export class WindTunnelEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.setSize(cw, ch, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Photographic tone mapping (was NoToneMapping: flat, clipped whites).
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -81,7 +90,7 @@ export class WindTunnelEngine {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1b1d1f);
 
-    // Studio environment map: RoomEnvironment through PMREM gives the F40
+    // Studio environment map: RoomEnvironment through PMREM gives the 458
     // paint something real to reflect. The GLB paint has roughness ~0, so
     // with flat lights only it had nothing to reflect and read as flat
     // red plastic. environmentIntensity stays low so the tunnel itself
@@ -93,22 +102,25 @@ export class WindTunnelEngine {
     this.scene.environmentIntensity = 0.5;
     pmrem.dispose();
 
-    this.cameraRig = new ScrollOrbitCameraRig(window.innerWidth / window.innerHeight);
+    this.cameraRig = new ScrollOrbitCameraRig(cw / Math.max(1, ch));
 
     this.tunnel = createTunnelEnvironment();
     this.scene.add(this.tunnel.group);
 
-    this.heroCar = createHeroCarRig();
-    this.scene.add(this.heroCar.root);
-
-    this.proceduralCar = createProceduralCarRig();
-    this.proceduralCar.root.visible = false;
-    this.scene.add(this.proceduralCar.root);
+    // The one car: Ferrari 458 Italia, FFD-deformed from the sliders.
+    // The GLB is mounted by Tunnel3D once it loads; until then the tunnel
+    // renders empty (the smoke falls back to the analytical profile).
+    this.car = createFfdCarRig();
+    this.scene.add(this.car.root);
 
     this.airflow = createAirflowSystem(isMobile);
     this.scene.add(this.airflow.group);
 
     this.bindEvents();
+    if (parent && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(parent);
+    }
     this.lastTime = performance.now();
 
     // Render initial frame immediately (supports static reduced-motion view)
@@ -117,24 +129,21 @@ export class WindTunnelEngine {
   }
 
   /**
-   * Public hook for the compressed Ferrari F40 glTF hero car.
+   * Public hook for the Ferrari 458 Italia glTF. Registers the FFD snapshot
+   * (undeformed vertices + wheel nodes) so the sliders can deform it.
    */
-  public mountHeroGltf(gltfScene: THREE.Object3D) {
-    this.heroCar.mountHeroGltf(gltfScene);
+  public mountCarGltf(gltfScene: THREE.Object3D) {
+    this.car.mountGltf(gltfScene);
+    // Apply the current slider state to the freshly mounted car.
+    this.car.updateGeometry(this.state.designParams);
   }
 
   public setState(partial: Partial<EngineStateInput>) {
-    const prevMode = this.state.carMode;
     const prevParams = this.state.designParams;
     this.state = { ...this.state, ...partial };
 
-    if (this.state.carMode !== prevMode) {
-      this.heroCar.root.visible = this.state.carMode === 'hero';
-      this.proceduralCar.root.visible = this.state.carMode === 'procedural';
-    }
-
     if (this.state.designParams !== prevParams) {
-      this.proceduralCar.updateGeometry(this.state.designParams);
+      this.car.updateGeometry(this.state.designParams);
     }
 
     // If paused (prefers-reduced-motion), re-render single static frame on control/scroll changes
@@ -144,15 +153,17 @@ export class WindTunnelEngine {
   }
 
   private bindEvents() {
-    window.addEventListener('resize', this.handleResize);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
   }
 
   private handleResize = () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const parent = this.canvas.parentElement;
+    if (!parent) return;
+    const w = parent.clientWidth;
+    const h = parent.clientHeight;
+    if (w === 0 || h === 0) return;
     this.cameraRig.setAspect(w / h);
     this.renderer.setSize(w, h, false);
     if (this.state.motionPaused) {
@@ -181,7 +192,6 @@ export class WindTunnelEngine {
       windSpeedKmh,
       cd,
       pressureMode,
-      carMode,
       designParams,
       motionPaused,
     } = this.state;
@@ -192,13 +202,14 @@ export class WindTunnelEngine {
     if (!motionPaused) {
       this.tunnel.update(effectiveDt, windSpeedKmh);
 
-      // Rotate wheels in sync with rolling road speed (bottom moves +X)
+      // Rotate the 458's wheels in sync with rolling road speed (bottom
+      // moves +X). The FFD rig's wheel pivots spin on their car-space axle
+      // (local X); the calibrator spins them the same way.
       const vMs = windSpeedKmh / 3.6;
-      // Real F40 tire radius 0.335 m (placeholder radius was 0.345 m).
-      const wheelOmega = (vMs / 0.335) * 0.25;
-      const activeWheels = carMode === 'hero' ? this.heroCar.wheels : this.proceduralCar.wheels;
-      for (const w of activeWheels) {
-        w.rotation.z += wheelOmega * effectiveDt;
+      // 458 tire radius ~0.34 m (wheel centre height 0.358 m).
+      const wheelOmega = (vMs / 0.34) * 0.25;
+      for (const w of this.car.wheels) {
+        w.rotation.x -= wheelOmega * effectiveDt;
       }
     }
 
@@ -209,25 +220,25 @@ export class WindTunnelEngine {
         windSpeedKmh,
         cd,
         pressureMode,
-        carMode,
         designParams,
+        surfaceProfile: this.car.surfaceProfile,
+        camera: this.cameraRig.camera,
       });
     }
 
     this.cameraRig.update(Math.min(dt || 0.016, 0.05), scrollProgress, motionPaused);
 
-    // Contact shadow follows the active car's length (hero 4.52 m, or the
-    // procedural car as its sliders morph it).
-    const halfLen = carMode === 'hero' ? 2.26 : 2.24 + (designParams.carLength / 1000) * 0.5;
+    // Contact shadow follows the 458's deformed length (longtail stretch
+    // extends the rear, so the shadow grows with car length).
+    const halfLen = this.car.halfLength;
     this.tunnel.setCarShadowLength(halfLen);
 
     if (this.onStagnationMove) {
+      const parent = this.canvas.parentElement;
+      const w = parent?.clientWidth ?? window.innerWidth;
+      const h = parent?.clientHeight ?? window.innerHeight;
       this.stagnationWorld.set(-halfLen, 0.44, 0);
-      const screen = this.cameraRig.projectToScreen(
-        this.stagnationWorld,
-        window.innerWidth,
-        window.innerHeight,
-      );
+      const screen = this.cameraRig.projectToScreen(this.stagnationWorld, w, h);
       this.onStagnationMove(screen);
     }
 
@@ -249,7 +260,7 @@ export class WindTunnelEngine {
   public dispose() {
     this.disposed = true;
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);

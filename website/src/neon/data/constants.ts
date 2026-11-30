@@ -225,12 +225,17 @@ const SLIDER_TO_GEOMETRY_KEY: Record<DesignParamKey, string> = {
  * Cd 0.2500 / Cl 0.0365 / frontal area 2.1966 m².
  */
 export function predictAero(params: DesignParams): AeroPrediction {
+  const result = predictLocal(designParamsToGeometry(params));
+  return { cd: result.cd, cl: result.cl, frontalArea: result.frontalAreaM2 };
+}
+
+/** Full 23-parameter geometry for a slider state (17 params pinned to the sample). */
+export function designParamsToGeometry(params: DesignParams): Record<string, number> {
   const geometry: Record<string, number> = { ...SAMPLE_GEOMETRY };
   for (const key of Object.keys(SLIDER_TO_GEOMETRY_KEY) as DesignParamKey[]) {
     geometry[SLIDER_TO_GEOMETRY_KEY[key]] = params[key];
   }
-  const result = predictLocal(geometry);
-  return { cd: result.cd, cl: result.cl, frontalArea: result.frontalAreaM2 };
+  return geometry;
 }
 
 /**

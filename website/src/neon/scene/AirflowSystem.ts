@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { DesignParams } from '../data/constants';
-import {
-  CarDisplayMode,
-  evaluateHeroProfile,
-  evaluateProceduralProfile,
-} from './CarModels';
+import { evaluateProceduralProfile } from './CarModels';
+import type { SurfaceProfilePoint } from '@/lib/ffd';
 
 interface StreamlineDef {
   zBase: number;
@@ -20,8 +17,12 @@ export interface AirflowUpdateParams {
   windSpeedKmh: number;
   cd: number;
   pressureMode: boolean;
-  carMode: CarDisplayMode;
   designParams: DesignParams;
+  /** Measured deformed 458 surface (48 bins, tunnel coords). When the car
+   *  has not loaded yet this is empty and the analytical procedural
+   *  profile is used as a fallback. */
+  surfaceProfile?: SurfaceProfilePoint[];
+  camera?: THREE.Camera;
 }
 
 export interface AirflowRig {
@@ -37,20 +38,27 @@ const STAG_BLUE = new THREE.Color(0x2563eb);
 const NEUTRAL_GREY = new THREE.Color(0xd5d8d6);
 
 /**
- * Smoke streamflow, not streamlines.
+ * Smoke streamflow as continuous ribbon streaks.
  *
- * The old system drew 28 hard THREE.Line filaments over the car. Even at
- * low opacity they read as white wires tangling into a knot in the wake.
+ * History: the old system drew 28 hard THREE.Line filaments; they read as
+ * white wires tangling into a knot in the wake, so they were removed. The
+ * replacement rendered the same trajectories as a THREE.Points cloud of
+ * soft puffs, but the user reports the smoke still reads as visible
+ * individual particles, not a streamflow: in a still frame the eye picks
+ * out the round puff boundaries and the flow direction is unreadable.
+ *
  * This system keeps the exact same analytical trajectories (surface-hugging
  * paths over bonnet/roof that query the car's live height profile, side lanes
  * just outside the body that wrap around the fenders and doors, underbody
  * lines exiting through the diffuser, separation at the rear glass into a
- * Cd-scaled wake) but renders the flow as smoke: one THREE.Points cloud of
- * soft billboards advected along those trajectories. Each puff is born small
- * and faint at the intake, grows and softens as it travels, and dissolves
- * in the far wake. Laminar puffs over the roof stay tight and fast; wake
- * puffs spread, slow and churn. Normal blending (not additive) so white
- * smoke over the red paint stays white instead of blooming pink.
+ * Cd-scaled wake) but renders each path as one continuous camera-facing
+ * ribbon strip. The ribbon is a soft-edged streak: its width runs across
+ * the flow, its alpha falls off smoothly to the edges, and a mottled
+ * texture scrolls downstream inside it so the motion reads even in a
+ * still frame. Ribbons overlap into a continuous sheet over the roof,
+ * widen and fade into a churning mass in the wake, and never show a
+ * discrete dot anywhere. Normal blending (not additive) so white smoke
+ * over the red paint stays white instead of blooming pink.
  */
 export function createAirflowSystem(isMobile: boolean): AirflowRig {
   const group = new THREE.Group();
@@ -115,8 +123,8 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
   const xEnd = 9.4;
   const totalLen = xEnd - xStart;
 
-  // Per-streamline trajectory samples, recomputed every frame. Puffs
-  // interpolate from these instead of the lines that used to draw them.
+  // Per-streamline trajectory samples, recomputed every frame. The ribbons
+  // are built from these instead of the lines that used to draw them.
   interface Traj {
     pos: Float32Array;
     col: Float32Array;
@@ -130,118 +138,197 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
     wake: new Float32Array(samplesPerLine),
   }));
 
-  // ---- Smoke puffs -------------------------------------------------------
-  // 46 puffs per path on desktop (50 paths = 2,300 puffs), 24 on mobile
-  // (25 paths = 600 puffs). Spacing along the 18 m tunnel is ~0.39 m;
-  // laminar puffs are ~0.5 m wide so neighbouring puffs overlap and merge
-  // into continuous streams instead of a bead chain. Puffs bunch where the
-  // flow is slow (wake) and stretch where it is fast (roof), which is
-  // exactly how real smoke behaves.
-  const puffsPerLine = isMobile ? 24 : 46;
-  const totalPuffs = defs.length * puffsPerLine;
-  const puffT = new Float32Array(totalPuffs);
-  const puffSeed = new Float32Array(totalPuffs);
-  for (let i = 0; i < totalPuffs; i++) {
-    const line = Math.floor(i / puffsPerLine);
-    const k = i % puffsPerLine;
-    puffT[i] = (((k / puffsPerLine) + (line * 0.373) % 1 + ((i * 0.037) % 0.05)) % 1 + 1) % 1;
-    puffSeed[i] = 0.85 + ((i * 0.7919) % 0.3);
+  // ---- Ribbon streaks ----------------------------------------------------
+  // One continuous camera-facing strip per flow path. Two vertices per
+  // trajectory sample, width across the flow, so the strip always presents
+  // its face to the camera at every scroll beat (hero 3/4, nose, roof,
+  // side, wake). Topology is constant; only positions/colours/alphas are
+  // rewritten each frame. 50 paths x 84 samples = 8,400 vertices desktop,
+  // 25 x 64 = 3,200 on mobile.
+  const U_REPEAT = 3; // streak texture repeats along the 18 m path
+  const vertsPerPath = samplesPerLine * 2;
+  const totalVerts = defs.length * vertsPerPath;
+  const ribPos = new Float32Array(totalVerts * 3);
+  const ribCol = new Float32Array(totalVerts * 3);
+  const ribAlpha = new Float32Array(totalVerts);
+  const ribUv = new Float32Array(totalVerts * 2);
+  for (let s = 0; s < defs.length; s++) {
+    for (let i = 0; i < samplesPerLine; i++) {
+      const u = (i / (samplesPerLine - 1)) * U_REPEAT;
+      const o = (s * vertsPerPath + i * 2) * 2;
+      ribUv[o] = u;
+      ribUv[o + 1] = 0;
+      ribUv[o + 2] = u;
+      ribUv[o + 3] = 1;
+    }
+  }
+  const ribIndex = new Uint32Array(defs.length * (samplesPerLine - 1) * 6);
+  {
+    let k = 0;
+    for (let s = 0; s < defs.length; s++) {
+      const base = s * vertsPerPath;
+      for (let i = 0; i < samplesPerLine - 1; i++) {
+        const a = base + i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        ribIndex[k++] = a;
+        ribIndex[k++] = b;
+        ribIndex[k++] = c;
+        ribIndex[k++] = b;
+        ribIndex[k++] = d;
+        ribIndex[k++] = c;
+      }
+    }
   }
 
-  const puffPos = new Float32Array(totalPuffs * 3);
-  const puffCol = new Float32Array(totalPuffs * 3);
-  const puffSize = new Float32Array(totalPuffs);
-  const puffAlpha = new Float32Array(totalPuffs);
+  const rGeo = new THREE.BufferGeometry();
+  const rPosAttr = new THREE.BufferAttribute(ribPos, 3);
+  const rColAttr = new THREE.BufferAttribute(ribCol, 3);
+  const rAlphaAttr = new THREE.BufferAttribute(ribAlpha, 1);
+  const rUvAttr = new THREE.BufferAttribute(ribUv, 2);
+  rPosAttr.setUsage(THREE.DynamicDrawUsage);
+  rColAttr.setUsage(THREE.DynamicDrawUsage);
+  rAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+  rGeo.setAttribute('position', rPosAttr);
+  rGeo.setAttribute('aColor', rColAttr);
+  rGeo.setAttribute('aAlpha', rAlphaAttr);
+  rGeo.setAttribute('aUv', rUvAttr);
+  rGeo.setIndex(new THREE.BufferAttribute(ribIndex, 1));
 
-  const pGeo = new THREE.BufferGeometry();
-  const pPosAttr = new THREE.BufferAttribute(puffPos, 3);
-  const pColAttr = new THREE.BufferAttribute(puffCol, 3);
-  const pSizeAttr = new THREE.BufferAttribute(puffSize, 1);
-  const pAlphaAttr = new THREE.BufferAttribute(puffAlpha, 1);
-  pPosAttr.setUsage(THREE.DynamicDrawUsage);
-  pColAttr.setUsage(THREE.DynamicDrawUsage);
-  pSizeAttr.setUsage(THREE.DynamicDrawUsage);
-  pAlphaAttr.setUsage(THREE.DynamicDrawUsage);
-  pGeo.setAttribute('position', pPosAttr);
-  pGeo.setAttribute('aColor', pColAttr);
-  pGeo.setAttribute('aSize', pSizeAttr);
-  pGeo.setAttribute('aAlpha', pAlphaAttr);
-
-  // Soft smoke texture: a very gentle gaussian-like falloff. A hard-edged
-  // disc reads as a dot; this one has no visible edge at all, so overlapping
-  // puffs merge into a continuous wisp.
-  const smokeCanvas = document.createElement('canvas');
-  smokeCanvas.width = 128;
-  smokeCanvas.height = 128;
-  const sCtx = smokeCanvas.getContext('2d');
-  if (sCtx) {
-    const grad = sCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-    grad.addColorStop(0.4, 'rgba(255,255,255,0.26)');
-    grad.addColorStop(0.7, 'rgba(255,255,255,0.07)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    sCtx.fillStyle = grad;
-    sCtx.fillRect(0, 0, 128, 128);
+  // Streak texture: soft falloff across the ribbon (no hard edge, so
+  // overlapping ribbons merge into a continuous sheet) with elongated
+  // mottling along the flow, so the streak has internal texture that
+  // scrolls downstream and the motion reads in a still frame.
+  const streakCanvas = document.createElement('canvas');
+  streakCanvas.width = 256;
+  streakCanvas.height = 64;
+  const tCtx = streakCanvas.getContext('2d');
+  if (tCtx) {
+    const img = tCtx.createImageData(256, 64);
+    for (let y = 0; y < 64; y++) {
+      const v = y / 63;
+      const fall = Math.pow(Math.sin(Math.PI * v), 1.6);
+      for (let x = 0; x < 256; x++) {
+        const u = x / 255;
+        const mottle =
+          0.72 +
+          0.16 * Math.sin(u * Math.PI * 2 * 3 + 0.7) +
+          0.12 * Math.sin(u * Math.PI * 2 * 7 + 2.1);
+        const a = Math.max(0, Math.min(1, fall * mottle));
+        const o = (y * 256 + x) * 4;
+        img.data[o] = 255;
+        img.data[o + 1] = 255;
+        img.data[o + 2] = 255;
+        img.data[o + 3] = Math.round(a * 255);
+      }
+    }
+    tCtx.putImageData(img, 0, 0);
   }
-  const smokeTex = new THREE.CanvasTexture(smokeCanvas);
+  const streakTex = new THREE.CanvasTexture(streakCanvas);
+  streakTex.wrapS = THREE.RepeatWrapping;
+  streakTex.wrapT = THREE.ClampToEdgeWrapping;
 
-  // Custom shader: per-puff world size with perspective attenuation and
-  // per-puff alpha. Normal blending, depth-tested (smoke behind the car is
-  // occluded by it) but not depth-writing (puffs never hide each other).
-  const smokeUniforms = {
-    uMap: { value: smokeTex },
-    uScale: { value: 1400 },
+  // Custom shader: per-vertex colour/alpha, streak texture scrolled
+  // downstream by uScroll. Normal blending, depth-tested (smoke behind the
+  // car is occluded by it) but not depth-writing (ribbons never hide each
+  // other). DoubleSide so a strip stays visible when the camera crosses
+  // to the other side of the flow.
+  const ribbonUniforms = {
+    uMap: { value: streakTex },
+    uScroll: { value: 0 },
     uOpacity: { value: 1 },
   };
-  const smokeMat = new THREE.ShaderMaterial({
-    uniforms: smokeUniforms,
+  const ribbonMat = new THREE.ShaderMaterial({
+    uniforms: ribbonUniforms,
     transparent: true,
     depthWrite: false,
     depthTest: true,
     blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       attribute vec3 aColor;
-      attribute float aSize;
       attribute float aAlpha;
+      attribute vec2 aUv;
       varying vec3 vColor;
       varying float vAlpha;
-      uniform float uScale;
+      varying vec2 vUv;
       void main() {
         vColor = aColor;
         vAlpha = aAlpha;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        float px = aSize * uScale / max(0.1, -mv.z);
-        gl_PointSize = min(px, 512.0);
-        gl_Position = projectionMatrix * mv;
+        vUv = aUv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;
       varying float vAlpha;
+      varying vec2 vUv;
       uniform sampler2D uMap;
+      uniform float uScroll;
       uniform float uOpacity;
       void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
+        vec4 tex = texture2D(uMap, vec2(vUv.x - uScroll, vUv.y));
         float a = tex.a * vAlpha * uOpacity;
-        if (a < 0.003) discard;
+        if (a < 0.004) discard;
         gl_FragColor = vec4(vColor, a);
       }
     `,
   });
-  const points = new THREE.Points(pGeo, smokeMat);
-  points.frustumCulled = false;
-  group.add(points);
+  const ribbons = new THREE.Mesh(rGeo, ribbonMat);
+  ribbons.frustumCulled = false;
+  group.add(ribbons);
 
   const tmpColor = new THREE.Color();
+  const tmpTangent = new THREE.Vector3();
+  const tmpView = new THREE.Vector3();
+  const tmpWidth = new THREE.Vector3();
+  const prevWidth = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const DEFAULT_VIEW = new THREE.Vector3(0.45, 0.25, 1).normalize();
 
+  /**
+   * Car envelope for smoke attachment. Prefers the 458's measured deformed
+   * surface (48 bins, tunnel coords, from the FFD rig): the smoke rides the
+   * real morphed body with the airflow's own clearance, so it can never
+   * clip inside the car (the calibrator v2 laneHeightMaps fix, applied to
+   * the ribbon system). Before the GLB loads, the analytical procedural
+   * profile is the fallback.
+   */
   function sampleCarEnvelope(
     x: number,
     z: number,
-    carMode: CarDisplayMode,
     designParams: DesignParams,
+    surfaceProfile?: SurfaceProfilePoint[],
   ): { yTop: number; yBottom: number; inWidth: boolean } {
-    if (carMode === 'hero') {
-      return evaluateHeroProfile(x, z);
+    if (surfaceProfile && surfaceProfile.length > 1) {
+      const first = surfaceProfile[0];
+      const last = surfaceProfile[surfaceProfile.length - 1];
+      if (x < first.x || x > last.x) return { yTop: 0, yBottom: 0, inWidth: false };
+      // Linear interpolation between bins.
+      let lo = 0;
+      let hi = surfaceProfile.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (surfaceProfile[mid].x <= x) lo = mid;
+        else hi = mid;
+      }
+      const a = surfaceProfile[lo];
+      const b = surfaceProfile[hi];
+      const t = b.x === a.x ? 0 : (x - a.x) / (b.x - a.x);
+      const yTop = THREE.MathUtils.lerp(a.yTop, b.yTop, t);
+      const yBottom = THREE.MathUtils.lerp(a.yBottom, b.yBottom, t);
+      const halfWidth = THREE.MathUtils.lerp(a.halfWidth, b.halfWidth, t);
+      const absZ = Math.abs(z);
+      const inWidth = absZ <= halfWidth;
+      // Cabin tumblehome: narrower roof above the beltline (same as the
+      // analytical branch below).
+      let top = yTop;
+      const lat = absZ / Math.max(0.01, halfWidth);
+      if (lat > 0.68 && x > -0.9 && x < 1.9) {
+        top = THREE.MathUtils.lerp(top, 0.78, Math.min(1, (lat - 0.68) / 0.32) * 0.72);
+      }
+      return { yTop: top, yBottom, inWidth };
     }
     const halfLen = 2.24 + (designParams.carLength / 1000) * 0.5;
     const u = (x + halfLen) / (halfLen * 2);
@@ -257,15 +344,6 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
     return { yTop, yBottom: p.yBottom, inWidth };
   }
 
-  // Linear interpolation of a per-sample scalar array at parameter t in [0, 1].
-  function sampleScalar(arr: Float32Array, t: number): number {
-    const f = THREE.MathUtils.clamp(t, 0, 1) * (samplesPerLine - 1);
-    const i0 = Math.floor(f);
-    const i1 = Math.min(samplesPerLine - 1, i0 + 1);
-    const frac = f - i0;
-    return arr[i0] + (arr[i1] - arr[i0]) * frac;
-  }
-
   let flowPhase = 0;
 
   const update = ({
@@ -273,20 +351,19 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
     windSpeedKmh,
     cd,
     pressureMode,
-    carMode,
     designParams,
+    surfaceProfile,
+    camera,
   }: AirflowUpdateParams) => {
     // Calm, smooth advection speed scaling cleanly with wind speed (40..160 km/h).
-    // At 110 km/h a puff crosses the tunnel in ~4 s; at 40 it drifts lazily,
-    // at 160 it streaks. Puffs additionally speed up/slow down with the local
-    // flow (roof acceleration, wake slowdown) via the per-sample speed ratio.
+    // At 110 km/h the flow crosses the tunnel in ~4 s; at 40 it drifts lazily,
+    // at 160 it streaks. The streak texture scrolls at the same rate, and the
+    // wake swirl below runs off flowPhase, so smoke speeds up over the roof
+    // (speedRatio 1.38) and lingers in the wake (0.45).
     const speedFactor = 0.24 + ((windSpeedKmh - 40) / 120) * 0.68;
     flowPhase += dt * speedFactor;
-    const advect = 0.42 * speedFactor;
-
-    // Pixel scale for world-size point sprites at the 34 deg camera FOV.
-    smokeUniforms.uScale.value =
-      window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(17)));
+    ribbonUniforms.uScroll.value =
+      (ribbonUniforms.uScroll.value + dt * speedFactor * 0.45) % 1;
 
     // Normalize Cd intensity: higher Cd -> earlier separation, wider/wilder wake.
     const cdNorm = THREE.MathUtils.clamp((cd - 0.18) / 0.16, 0.05, 1.35);
@@ -294,6 +371,8 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
     const wakeSpread = 0.12 + cdNorm * 0.55;
     const separationX = THREE.MathUtils.lerp(1.55, 0.58, THREE.MathUtils.clamp(cdNorm, 0, 1));
     const swirlFreq = 1.45 + cdNorm * 0.9;
+
+    const camPos = camera ? camera.position : null;
 
     for (let s = 0; s < defs.length; s++) {
       const def = defs[s];
@@ -314,7 +393,7 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
         let isWake = 0;
         let isStag = 0;
 
-        const env = sampleCarEnvelope(x, z, carMode, designParams);
+        const env = sampleCarEnvelope(x, z, designParams, surfaceProfile);
 
         if (def.underbody) {
           // Squeeze smoothly beneath the front splitter and exit upward out the diffuser
@@ -323,22 +402,17 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
             const blend = THREE.MathUtils.smoothstep(x, -2.6, -2.0);
             y = THREE.MathUtils.lerp(def.yBase, underClearance, blend);
             if (x > 1.35) {
-              // Upwash exiting the rear diffuser
+              // Upwash exiting the rear diffuser (boost follows the live
+              // diffuser-angle slider, as the procedural branch did).
               const diffT = THREE.MathUtils.smoothstep(x, 1.35, 2.35);
-              const diffBoost =
-                carMode === 'procedural'
-                  ? 0.24 + (designParams.diffuserAngle / 15) * 0.18
-                  : 0.34;
+              const diffBoost = 0.24 + (designParams.diffuserAngle / 15) * 0.18;
               y += diffT * diffBoost;
             }
             speedRatio = 1.18;
           } else if (x >= 2.25) {
             const dx = x - 2.25;
             const decay = Math.exp(-dx * 0.16);
-            const diffExitY =
-              carMode === 'procedural'
-                ? 0.34 + (designParams.diffuserAngle / 15) * 0.18
-                : 0.44;
+            const diffExitY = 0.34 + (designParams.diffuserAngle / 15) * 0.18;
             const swirl =
               Math.sin(dx * swirlFreq - flowPhase * 8.2 + def.phase) * wakeAmp * 0.72 * decay;
             const latSwirl =
@@ -451,7 +525,7 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
 
         // Base colour: pure white in smoke mode; physical pressure mapping
         // in pressure mode (fast roof air green, slow wake amber, nose
-        // stagnation blue). Fade is carried by per-puff alpha, not by
+        // stagnation blue). Fade is carried by per-vertex alpha, not by
         // darkening the colour, so pressure tints stay true.
         if (!pressureMode) {
           tmpColor.copy(WHITE_COLOR);
@@ -473,90 +547,105 @@ export function createAirflowSystem(isMobile: boolean): AirflowRig {
         colArr[idx3 + 2] = tmpColor.b;
       }
 
-      // 2. Advect this path's puffs along the freshly computed trajectory.
-      const pBase = s * puffsPerLine;
-      for (let k = 0; k < puffsPerLine; k++) {
-        const pIdx = pBase + k;
-        let t = puffT[pIdx];
+      // 2. Build this path's ribbon strip from the freshly computed
+      // trajectory. Each sample becomes two vertices, offset across the
+      // flow by the billboard width vector (tangent x view direction), so
+      // the strip always faces the camera. Width grows downstream and
+      // billows in the wake; alpha fades in at the intake, holds over the
+      // body, and dissolves through the far wake.
+      //
+      // Two things keep the strip from twisting into spiky triangles in
+      // the wake, where the trajectory swirls: the tangent is taken over a
+      // wide stencil (i±2) so it does not jitter sample to sample, and the
+      // width vector is smoothed along the path (flip-guarded, then blended
+      // with the previous sample's width) so it can never snap around.
+      const isSideLane = Math.abs(def.zBase) >= 0.95;
+      const baseHalfWidth = def.underbody ? 0.08 : isSideLane ? 0.085 : 0.1;
+      let havePrevWidth = false;
+      for (let i = 0; i < samplesPerLine; i++) {
+        const a0 = i * 3;
+        const iPrev = Math.max(0, i - 2) * 3;
+        const iNext = Math.min(samplesPerLine - 1, i + 2) * 3;
+        tmpTangent
+          .set(
+            posArr[iNext] - posArr[iPrev],
+            posArr[iNext + 1] - posArr[iPrev + 1],
+            posArr[iNext + 2] - posArr[iPrev + 2],
+          )
+          .normalize();
+        if (camPos) {
+          tmpView.set(
+            camPos.x - posArr[a0],
+            camPos.y - posArr[a0 + 1],
+            camPos.z - posArr[a0 + 2],
+          ).normalize();
+        } else {
+          tmpView.copy(DEFAULT_VIEW);
+        }
+        tmpWidth.crossVectors(tmpTangent, tmpView);
+        if (tmpWidth.lengthSq() < 1e-6) tmpWidth.crossVectors(tmpTangent, UP);
+        if (tmpWidth.lengthSq() < 1e-6) tmpWidth.set(0, 0, 1);
+        tmpWidth.normalize();
+        if (havePrevWidth) {
+          if (tmpWidth.dot(prevWidth) < 0) tmpWidth.negate();
+          tmpWidth.lerp(prevWidth, 0.45).normalize();
+        }
+        prevWidth.copy(tmpWidth);
+        havePrevWidth = true;
 
-        // Advance by the local flow speed: puffs streak over the roof
-        // (speedRatio 1.38) and linger in the wake (0.45), so smoke bunches
-        // into a churning cloud behind the car instead of marching evenly.
-        const localSpeed = Math.max(0.25, sampleScalar(speedArr, t));
-        t += dt * advect * localSpeed;
-        if (t >= 1) t -= 1;
-        puffT[pIdx] = t;
+        const u = i / (samplesPerLine - 1);
+        const wake = wakeArr[i];
+        let halfW = baseHalfWidth * (1 + u * 0.45) * (1 + wake * 1.5);
+        halfW = Math.min(halfW, 0.55);
 
-        // Interpolate position, colour and wake factor at the puff's age.
-        const f = THREE.MathUtils.clamp(t, 0, 1) * (samplesPerLine - 1);
-        const i0 = Math.floor(f);
-        const i1 = Math.min(samplesPerLine - 1, i0 + 1);
-        const frac = f - i0;
-        const a0 = i0 * 3;
-        const a1 = i1 * 3;
-        const p3 = pIdx * 3;
-
-        puffPos[p3] = posArr[a0] + (posArr[a1] - posArr[a0]) * frac;
-        puffPos[p3 + 1] = posArr[a0 + 1] + (posArr[a1 + 1] - posArr[a0 + 1]) * frac;
-        puffPos[p3 + 2] = posArr[a0 + 2] + (posArr[a1 + 2] - posArr[a0 + 2]) * frac;
-
-        puffCol[p3] = colArr[a0] + (colArr[a1] - colArr[a0]) * frac;
-        puffCol[p3 + 1] = colArr[a0 + 1] + (colArr[a1 + 1] - colArr[a0 + 1]) * frac;
-        puffCol[p3 + 2] = colArr[a0 + 2] + (colArr[a1 + 2] - colArr[a0 + 2]) * frac;
-
-        const wake = wakeArr[i0] + (wakeArr[i1] - wakeArr[i0]) * frac;
-
-        // Size: born small at the intake, growing as it travels; laminar
-        // puffs over the body stay tight, wake puffs billow. The billow is
-        // capped: at 1.9x the wake merged into a solid white wall, so wake
-        // puffs grow less and are made fainter as they grow (bigger but
-        // softer reads as dissipating cloud, not fog).
-        const grow = THREE.MathUtils.smoothstep(t, 0, 0.6);
-        let size = (0.2 + 0.34 * grow) * puffSeed[pIdx];
-        size *= 1 + wake * 1.2;
-        // Side-body puffs run slightly smaller: the side lanes sit close
-        // together (z 1.0 vs 1.18, y rows 0.3 apart) and would otherwise
-        // stack into a white veil over the car's flank.
-        if (Math.abs(def.zBase) >= 0.95) size *= 0.85;
-        puffSize[pIdx] = size;
-
-        // Alpha: fade in at the intake, hold through the body, dissolve
-        // through the far wake so the smoke thins out instead of ending in
-        // a hard edge. Kept low per puff so overlaps merge into a
-        // continuous stream instead of blowing out white; wake puffs fade
-        // extra because they bunch up (slow flow) and would otherwise
-        // stack into a solid wall.
-        let alpha = THREE.MathUtils.smoothstep(t, 0, 0.06);
-        alpha *= 1 - THREE.MathUtils.smoothstep(t, 0.45, 0.85);
-        const px = puffPos[p3];
+        let alpha = THREE.MathUtils.smoothstep(u, 0, 0.05);
+        alpha *= 1 - THREE.MathUtils.smoothstep(u, 0.72, 0.95);
+        const px = posArr[a0];
         if (px > 2.5) alpha *= Math.exp(-(px - 2.5) * 0.4);
         alpha *= 1 - wake * 0.55;
-        // Laminar boost: puffs still attached to the body (wake ~ 0) get a
-        // higher peak alpha so the stream wrapping the car reads in a still
-        // frame. Peak laminar alpha is 0.13 * 2.1 = 0.273 in smoke mode
-        // (0.18 * 2.1 = 0.378 in pressure mode); wake puffs keep the old
-        // peak, so the wake stays a soft haze and never rebuilds the white
-        // fog wall. Laminar puffs are fast and spread ~0.39 m apart, so
-        // they accumulate far less than the bunching wake puffs.
-        const laminarBoost = 1 + (1 - wake) * 1.1;
-        // Side-body puffs are a touch fainter for the same reason as the
-        // smaller size above: keep the flank streams legible without
-        // fogging the paint.
-        const sideFade = Math.abs(def.zBase) >= 0.95 ? 0.8 : 1;
-        puffAlpha[pIdx] = alpha * (pressureMode ? 0.18 : 0.13) * laminarBoost * sideFade;
+        // Laminar boost: streams still attached to the body (wake ~ 0) get
+        // a higher peak alpha so the flow wrapping the car reads in a still
+        // frame. Peak laminar alpha is 0.13 in smoke mode (0.20 in pressure
+        // mode); wake streams keep a lower peak so the wake stays a soft
+        // churning mass and never rebuilds a white fog wall. Side lanes are
+        // a touch fainter so the flank streams stay legible without fogging
+        // the paint.
+        alpha *= 1 + (1 - wake) * 0.6;
+        if (isSideLane) alpha *= 0.8;
+        alpha *= pressureMode ? 0.2 : 0.13;
+
+        const vBase = (s * vertsPerPath + i * 2) * 3;
+        const cBase = vBase;
+        const alBase = s * vertsPerPath + i * 2;
+        const wx = tmpWidth.x * halfW;
+        const wy = tmpWidth.y * halfW;
+        const wz = tmpWidth.z * halfW;
+        ribPos[vBase] = posArr[a0] - wx;
+        ribPos[vBase + 1] = posArr[a0 + 1] - wy;
+        ribPos[vBase + 2] = posArr[a0 + 2] - wz;
+        ribPos[vBase + 3] = posArr[a0] + wx;
+        ribPos[vBase + 4] = posArr[a0 + 1] + wy;
+        ribPos[vBase + 5] = posArr[a0 + 2] + wz;
+        ribCol[cBase] = colArr[a0];
+        ribCol[cBase + 1] = colArr[a0 + 1];
+        ribCol[cBase + 2] = colArr[a0 + 2];
+        ribCol[cBase + 3] = colArr[a0];
+        ribCol[cBase + 4] = colArr[a0 + 1];
+        ribCol[cBase + 5] = colArr[a0 + 2];
+        ribAlpha[alBase] = alpha;
+        ribAlpha[alBase + 1] = alpha;
       }
     }
 
-    pPosAttr.needsUpdate = true;
-    pColAttr.needsUpdate = true;
-    pSizeAttr.needsUpdate = true;
-    pAlphaAttr.needsUpdate = true;
+    rPosAttr.needsUpdate = true;
+    rColAttr.needsUpdate = true;
+    rAlphaAttr.needsUpdate = true;
   };
 
   const dispose = () => {
-    pGeo.dispose();
-    smokeMat.dispose();
-    smokeTex.dispose();
+    rGeo.dispose();
+    ribbonMat.dispose();
+    streakTex.dispose();
   };
 
   return { group, update, dispose };

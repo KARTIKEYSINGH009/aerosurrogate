@@ -165,7 +165,7 @@ export function createTunnelEnvironment(): TunnelRig {
   // Soft contact shadow grounding the car on the rolling road: a radial
   // gradient blob (no shadow-map pass). It sits just above the belt and
   // scales with the active car length via setCarShadowLength, so it follows
-  // the procedural car as its sliders morph it.
+  // the 458 as its sliders morph it (the shadow grows with car length).
   const shadowCanvas = document.createElement('canvas');
   shadowCanvas.width = 256;
   shadowCanvas.height = 128;
