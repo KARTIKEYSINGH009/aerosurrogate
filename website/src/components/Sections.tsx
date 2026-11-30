@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { heroImg, smokeImg, fleetImg, shadovaneImg } from "@/assets/images";
+import { heroImg, smokeImg, fleetImg, shadovaneImg, logoImg, gapCfdImg, triplaneVoxelImg } from "@/assets/images";
 import { useCountUp, useInView } from "@/lib/hooks";
 
 export const SECTIONS = [
@@ -16,19 +16,19 @@ export const SECTIONS = [
 
 export function Mark({ className = "" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true" fill="none">
       <path
-        d="M3.5 19.4C9 9.6 20.4 5 29.5 6.4c-4.8 5.6-14.2 12.4-26 13z"
-        fill="currentColor"
-      />
-      <path
-        d="M1 26.5c9.4.6 20-3.2 30-13.4"
-        fill="none"
-        stroke="#d9300f"
-        strokeWidth="2.4"
+        d="M3 20C9 12 16 10 29 14"
+        stroke="currentColor"
+        strokeWidth="3.6"
         strokeLinecap="round"
       />
-      <circle cx="9.5" cy="21.8" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M4 24C12 24 16 12 28 10"
+        stroke="#d9300f"
+        strokeWidth="3.6"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -354,6 +354,19 @@ export function Gap() {
           </div>
         </div>
 
+        {/* CFD figure */}
+        <figure className="mt-16 border-t border-ink/25 pt-6">
+          <figcaption className="label mb-6 flex flex-wrap justify-between gap-2 text-ash">
+            <span>Fig. 02a — CFD in a wind tunnel, hours per design</span>
+            <span className="text-rosso">One solve · 6 h</span>
+          </figcaption>
+          <img
+            src={gapCfdImg}
+            alt="A dark sports car in a wind tunnel with glowing orange CFD streamlines flowing over the body"
+            className="h-auto w-full object-cover"
+          />
+        </figure>
+
         {/* dataset */}
         <div className="mt-16 border-t border-ink/25 pt-8">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -393,7 +406,7 @@ export function Gap() {
       <figure className="relative">
         <img
           src={smokeImg}
-          alt="Smoke filaments separating into a turbulent wake behind a red car's rear wing"
+          alt="White smoke ribbons flowing over a glossy deep red car body, extreme close-up"
           className="h-[42vh] min-h-[260px] w-full object-cover sm:h-[54vh]"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-tunnel/85 via-tunnel/20 to-tunnel/60" />
@@ -673,6 +686,18 @@ export function Roadmap() {
           })}
         </ol>
 
+        <figure className="mt-10 border-t border-ink/25 pt-6">
+          <figcaption className="label mb-6 flex flex-wrap justify-between gap-2 text-ash">
+            <span>Fig. 05 — triplane voxel grids: side, plan, front</span>
+            <span className="text-rosso">Three views, one feature volume</span>
+          </figcaption>
+          <img
+            src={triplaneVoxelImg}
+            alt="A car shown as three orthogonal voxel grids, side, top and front, in white and red cubes on a dark background"
+            className="h-auto w-full object-cover"
+          />
+        </figure>
+
         <p className="label mt-6 leading-[1.9] text-ash">
           Optimiser reference — C_d 0.1975 · +62.5 km range. That optimum sits below the
           training C_d range of 0.200 – 0.320, so it is an extrapolation, not a measured
@@ -693,7 +718,7 @@ export function Shadovane() {
     >
       <img
         src={shadovaneImg}
-        alt="Grey clay design model of a fastback car raked by a single hard light"
+        alt="A solid red sports car with translucent ghosted car shapes morphing around it"
         className="absolute inset-0 h-full w-full object-cover object-[60%_65%] opacity-70"
       />
       <div className="absolute inset-0 bg-[linear-gradient(95deg,rgba(12,13,16,0.96)_0%,rgba(12,13,16,0.8)_45%,rgba(12,13,16,0.35)_100%)]" />
@@ -753,7 +778,11 @@ export function Footer() {
       <div className="mx-auto max-w-[1440px] px-5 py-14 sm:px-8 lg:px-14">
         <div className="flex flex-wrap items-start justify-between gap-8 border-b border-bone/20 pb-8">
           <div className="flex items-center gap-3">
-            <Mark className="h-6 w-6 text-bone" />
+            <img
+              src={logoImg}
+              alt="AeroSurrogate logo"
+              className="h-auto w-[200px]"
+            />
             <span className="label">AeroSurrogate</span>
           </div>
           <nav className="flex flex-wrap gap-x-6 gap-y-2">
