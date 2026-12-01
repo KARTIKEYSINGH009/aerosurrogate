@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { heroImg, smokeImg, logoImg } from "@/assets/images";
+import { heroImg } from "@/assets/images";
 import { useCountUp, useInView, usePrefersReducedMotion } from "@/lib/hooks";
 
 export const SECTIONS = [
@@ -538,21 +538,6 @@ export function Gap() {
           </table>
         </div>
       </div>
-
-      {/* full-bleed detail plate */}
-      <figure className="relative">
-        <img
-          src={smokeImg}
-          alt="White smoke ribbons flowing over a glossy deep red car body, extreme close-up"
-          className="h-[42vh] min-h-[260px] w-full object-cover sm:h-[54vh]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-tunnel/85 via-tunnel/20 to-tunnel/60" />
-        <div className="absolute inset-0 bg-gradient-to-t from-tunnel/90 via-transparent to-transparent" />
-        <figcaption className="label absolute bottom-4 left-5 right-5 flex flex-wrap justify-between gap-3 text-bone/80 sm:left-8 sm:right-8 lg:left-14 lg:right-14">
-          <span>Fig. 02b — wake separation, rear haunch</span>
-          <span className="text-laser">What the surrogate has to infer</span>
-        </figcaption>
-      </figure>
     </section>
   );
 }
@@ -883,11 +868,6 @@ export function Footer() {
       <div className="mx-auto max-w-[1440px] px-5 py-14 sm:px-8 lg:px-14">
         <div className="flex flex-wrap items-start justify-between gap-8 border-b border-bone/20 pb-8">
           <div className="flex items-center gap-3">
-            <img
-              src={logoImg}
-              alt="AeroSurrogate logo"
-              className="h-auto w-[200px]"
-            />
             <span className="label">AeroSurrogate</span>
           </div>
           <nav className="flex flex-wrap gap-x-6 gap-y-2">

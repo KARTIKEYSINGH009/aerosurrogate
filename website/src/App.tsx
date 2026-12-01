@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Footer, TopBar } from "./components/Chrome";
 import { Hero, Ticker } from "./components/Hero";
 import { Architecture } from "./components/Architecture";
-import { WakePlate } from "./components/WakePlate";
 import { Console } from "./components/Console";
 import { Benchmarks } from "./components/Benchmarks";
 import { Roadmap } from "./components/Roadmap";
@@ -62,7 +61,6 @@ export default function App() {
         <Hero />
         <Ticker />
         <Architecture />
-        <WakePlate />
         <Console params={params} onParamsChange={setParams} />
         <Benchmarks liveCd={pred.cd} liveFrontalArea={pred.frontalArea} />
         <Roadmap params={params} />

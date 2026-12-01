@@ -37,7 +37,7 @@ const SLIDER_KEY_TO_GEOMETRY: Record<DesignParamKey, string> = {
 
 const WHY: Record<string, string> = {
   b_diffusor_angle: "Strongest single drag signal in the dataset (correlation 0.40 with Cd).",
-  d_rear_window_inclination: "Sets the rear glass slope; drives wake separation on fastbacks.",
+  d_rear_window_inclination: "Sets the rear glass slope; drives the wake on fastbacks.",
   d_winscreen_inclination: "Sets the front glass slope feeding the roofline.",
   a_car_roof_height: "Roof height above the 1,440 mm baseline; changes frontal area directly.",
   a_car_length: "Length above the 4,610 mm baseline; sets slenderness.",
@@ -268,9 +268,9 @@ export function Console({
               <h3
                 style={{
                   fontFamily: "var(--font-display)",
-                  fontSize: "clamp(1.5rem,2.4vw,2.1rem)",
-                  fontWeight: 700,
-                  letterSpacing: "-0.025em",
+                  fontSize: "clamp(1.25rem,2vw,1.6rem)",
+                  fontWeight: 400,
+                  letterSpacing: "0.01em",
                   color: "var(--text-inverse)",
                 }}
               >

@@ -15,7 +15,7 @@ export function Roadmap({ params }: { params: DesignParams }) {
             <span className="mono" style={{ fontSize: 11, color: "var(--accent)" }}>
               PHASE 01 · SHIPPED
             </span>
-            <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 18 }}>
+            <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 400, letterSpacing: "0.01em" }}>
               Per-Body Tabular Hybrid
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
@@ -29,7 +29,7 @@ export function Roadmap({ params }: { params: DesignParams }) {
             <span className="mono" style={{ fontSize: 11, color: "var(--accent)" }}>
               PHASE 02 · STAGE 0 KILL GATE
             </span>
-            <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 18 }}>
+            <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 400, letterSpacing: "0.01em" }}>
               TripNet-Style 3D Triplane CNN
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
@@ -43,7 +43,7 @@ export function Roadmap({ params }: { params: DesignParams }) {
             <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
               PHASE 02 · STAGE 1–2
             </span>
-            <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 18 }}>
+            <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 400, letterSpacing: "0.01em" }}>
               Full 4,051-Design 3D Ship
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
@@ -65,10 +65,10 @@ export function Roadmap({ params }: { params: DesignParams }) {
               <h3
                 style={{
                   fontFamily: "var(--font-display)",
-                  fontWeight: 700,
-                  letterSpacing: "-0.025em",
-                  lineHeight: 1.1,
-                  fontSize: "clamp(1.6rem,3.4vw,2.4rem)",
+                  fontWeight: 400,
+                  letterSpacing: "0.01em",
+                  lineHeight: 1.25,
+                  fontSize: "clamp(1.3rem,2.4vw,1.8rem)",
                   margin: 0,
                 }}
               >
@@ -169,7 +169,9 @@ export function Roadmap({ params }: { params: DesignParams }) {
               style={{
                 margin: "0 0 10px",
                 fontFamily: "var(--font-display)",
-                fontSize: 24,
+                fontSize: 19,
+                fontWeight: 400,
+                letterSpacing: "0.01em",
               }}
             >
               Shadovane — Inverse Car Designer

@@ -154,8 +154,8 @@ export function Footer() {
           <div
             style={{
               fontFamily: "var(--font-display)",
-              fontWeight: 700,
-              fontSize: 15,
+              fontWeight: 400,
+              fontSize: 14,
             }}
           >
             Built by Kartikey Singh · AI/ML Developer

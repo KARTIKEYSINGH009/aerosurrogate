@@ -290,11 +290,10 @@ export function Benchmarks({
             <p
               style={{
                 fontFamily: "var(--font-display)",
-                fontStyle: "italic",
-                letterSpacing: "-0.01em",
-                lineHeight: 1.24,
+                letterSpacing: "0.01em",
+                lineHeight: 1.3,
                 marginTop: 16,
-                fontSize: "clamp(1.45rem,3vw,2.35rem)",
+                fontSize: "clamp(1.25rem,2.4vw,1.8rem)",
                 color: "var(--text-primary)",
               }}
             >
