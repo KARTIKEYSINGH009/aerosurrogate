@@ -58,13 +58,13 @@ function Dial({
   return (
     <div className="border-b border-paper/10 pb-3">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="label text-paper/72">
+        <span className="label min-w-0 text-paper/72">
           {spec.label}
           <span className="ml-2 hidden text-paper/45 xl:inline">
             {SLIDER_KEY_TO_GEOMETRY[spec.key]}
           </span>
         </span>
-        <span className="num text-[13px] font-medium text-paper">{fmt(value)}</span>
+        <span className="num shrink-0 whitespace-nowrap text-[13px] font-medium text-paper">{fmt(value)}</span>
       </div>
       <input
         type="range"
@@ -77,10 +77,10 @@ function Dial({
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
       <div className="flex items-baseline justify-between gap-2">
-        <span className="label text-[9px] tracking-[0.14em] text-paper/55">
+        <span className="label min-w-0 text-[9px] tracking-[0.14em] text-paper/55">
           {WHY[SLIDER_KEY_TO_GEOMETRY[spec.key]] ?? ""}
         </span>
-        <span className="num text-[9px] text-paper/55">
+        <span className="num shrink-0 whitespace-nowrap text-[9px] text-paper/55">
           {spec.min}–{spec.max}
         </span>
       </div>
@@ -242,7 +242,7 @@ export function Console() {
 
         <div className="grid gap-8 pt-8 lg:grid-cols-12 lg:gap-10">
           {/* ---- dials ---- */}
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
               <h2 className="display text-[clamp(1.5rem,2.4vw,2.1rem)]">Geometry</h2>
               <span className="label text-paper/55">6 of 23 parameters</span>
@@ -324,7 +324,7 @@ export function Console() {
           </div>
 
           {/* ---- view + gauges ---- */}
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <span className="label text-paper/55">
                 {mode === "hero" ? "Sports Coupe · hero" : "Sports Coupe · live morph"}
@@ -495,6 +495,10 @@ export function Console() {
                 <br />
                 one feature volume
               </h3>
+              <p className="mt-3 text-[15px] leading-relaxed text-ink/75">
+                The plan to close the accuracy gap the Honest Read names: the tabular model tops
+                out at R² 0.79, and only a model that reads the 3D shape itself can reach 0.95.
+              </p>
               <p className="mt-4 text-[15px] leading-relaxed text-ink/75">
                 Phase 02, planned, rebuilds the encoder around an orthographic
                 triplane: the geometry is projected into side, plan and front
@@ -522,6 +526,41 @@ export function Console() {
                 <p className="label mt-3 leading-[1.7] text-ash">
                   Per-body route shipped 1 Dec 2026 — Cd MAE 0.0077, R² 0.79 on the test split.
                 </p>
+              </div>
+
+              <div className="mt-6 border-t border-ink/20 pt-4">
+                <div className="label text-ash">Planned stages — not built yet</div>
+                <ol className="mt-4 space-y-4">
+                  <li className="flex gap-3">
+                    <span className="num shrink-0 text-[13px] font-medium leading-[1.5] text-rosso">0</span>
+                    <div>
+                      <div className="label text-ink">Stage 0 — proof of concept</div>
+                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink/70">
+                        ~500 designs on a free Kaggle GPU. Hard kill gate: it must beat the
+                        tabular model on the same subset, or we stop.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex gap-3">
+                    <span className="num shrink-0 text-[13px] font-medium leading-[1.5] text-rosso">1</span>
+                    <div>
+                      <div className="label text-ink">Stage 1 — full build</div>
+                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink/70">
+                        All 4,051 triplanes, resolution sweep 128 vs 256, full val evaluation,
+                        test split touched once.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex gap-3">
+                    <span className="num shrink-0 text-[13px] font-medium leading-[1.5] text-rosso">2</span>
+                    <div>
+                      <div className="label text-ink">Stage 2 — ship</div>
+                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink/70">
+                        ONNX export, latency check, then the website integration.
+                      </p>
+                    </div>
+                  </li>
+                </ol>
               </div>
             </div>
 

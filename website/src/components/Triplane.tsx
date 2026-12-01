@@ -147,7 +147,11 @@ export default function Triplane({ params }: { params: DesignParams }) {
 
       paint(sideFlipped, NX, NY, 0, 0);
       paint(planFlipped, NX, NZ, 0, NY + GAP);
-      paint(frontFlipped, NZ, NY, NX + GAP, NY + GAP);
+      // Front view is shorter than the plan band (NY < NZ), so centre it
+      // vertically in the band instead of pinning it to the top, which left
+      // a dead strip underneath it.
+      const FY = Math.floor((NZ - NY) / 2);
+      paint(frontFlipped, NZ, NY, NX + GAP, NY + GAP + FY);
 
       // ---- frames + axis ticks -------------------------------------------
       ctx.strokeStyle = "rgba(21,22,26,0.35)";
@@ -162,14 +166,14 @@ export default function Triplane({ params }: { params: DesignParams }) {
       };
       frame(NX, NY, 0, 0);
       frame(NX, NZ, 0, NY + GAP);
-      frame(NZ, NY, NX + GAP, NY + GAP);
+      frame(NZ, NY, NX + GAP, NY + GAP + FY);
 
       // ground datum under the front elevation
       ctx.strokeStyle = "rgba(21,22,26,0.55)";
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.moveTo(ox + (NX + GAP) * cell, oy + (NY + GAP + NY) * cell + 5);
-      ctx.lineTo(ox + (NX + GAP + NZ) * cell, oy + (NY + GAP + NY) * cell + 5);
+      ctx.moveTo(ox + (NX + GAP) * cell, oy + (NY + GAP + FY + NY) * cell + 5);
+      ctx.lineTo(ox + (NX + GAP + NZ) * cell, oy + (NY + GAP + FY + NY) * cell + 5);
       ctx.stroke();
       ctx.setLineDash([]);
     };
