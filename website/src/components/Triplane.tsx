@@ -5,272 +5,289 @@ import {
 } from "@/neon/scene/CarModels";
 
 /**
- * Fig. 02 — the same morphed geometry re-projected as a smooth isometric
- * triplane: the three orthogonal planes (XY side, XZ plan, YZ front) drawn
- * as translucent panels meeting at one corner, each carrying its smooth
- * silhouette traced from the live procedural profile. The side face adds
- * the two wheels (axles from the 4,610 mm length / 2,785 mm wheelbase,
- * 0.68 m diameter) so the profile reads as a car.
+ * Fig. 02 — the triplane as a layered exploded diagram, in the style of
+ * the user's dissection poster: three stacked horizontal layers, numbered
+ * 1/2/3, each labeled, with thin connector lines between the layers.
+ *
+ * The poster's layers are body / interior / drivetrain — NOT what a
+ * triplane is. Our three layers are the three orthogonal planes:
+ *   1 SIDE  — XY plane, 56 × 14 — the coupe side silhouette, two wheels
+ *   2 PLAN  — XZ plane, 56 × 25 — the tapered outline from above
+ *   3 FRONT — YZ plane, 25 × 14 — the body face
+ * Each is a smooth silhouette traced from the live procedural profile
+ * (cobalt outline + subtle fill). No voxel cells, no photo, no AI image.
  *
  * Schematic only: the silhouettes come from the live procedural car's
  * height/width profile (the same loft the 3D tunnel morphs), not from a
  * real triplane extraction. The real triplane phase reads 128×128 depth
  * maps per plane from the mesh; this figure is a smooth sketch of the
- * same shape. No voxel cells: the pixelated grid is gone by design — at
- * most a very fine hairline grid inside each panel.
- *
- * Fix vs the Gemini original: the side elevation is flipped so the roof
- * reads at the top. The original painted it ground-up, upside down.
+ * same shape.
  */
-export default function Triplane({ params }: { params: DesignParams }) {
+type Kind = "side" | "plan" | "front";
+
+const Y_MAX = 1.5; // metres; fixed so the car grows/shrinks with roof height
+const WHEEL_U = [0.2, 0.8]; // axles from 4,610 mm length / 2,785 mm wheelbase
+const WHEEL_R = 0.34; // metres (~0.68 m diameter)
+const WHEEL_CY = 0.34;
+const COBALT = "#1d4ed8";
+const FILL = "rgba(29,78,216,0.08)";
+const HAIRLINE = "rgba(17,19,24,0.35)";
+
+function LayerCanvas({ kind, params }: { kind: Kind; params: DesignParams }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
-  const drawRef = useRef<() => void>(() => {});
+  const drawRef = useRef(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const parent = canvas.parentElement;
-    if (!parent) return;
-
-    const NX = 56; // cells along car length (stated resolution)
-    const Y_MAX = 1.5; // metres; fixed so the car grows/shrinks with roof height
-    const Z_MAX = 1.0; // metres; max plan half-width
-    // Wheel axles from the stated DrivAer baseline: 4,610 mm length,
-    // 2,785 mm wheelbase, symmetric overhangs.
-    const WHEEL_U = [0.2, 0.8];
-    const WHEEL_R = 0.34; // metres (~0.68 m diameter)
-    const WHEEL_CY = 0.34;
-    const COS30 = Math.cos(Math.PI / 6);
-    const SIN30 = 0.5;
+    const wrap = wrapRef.current;
+    if (!canvas || !wrap) return;
 
     const draw = () => {
+      const W = wrap.clientWidth;
+      const H = wrap.clientHeight;
+      if (!W || !H) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = parent.clientWidth;
-      if (!w) return;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      canvas.style.width = `${W}px`;
+      canvas.style.height = `${H}px`;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
 
       const p = paramsRef.current;
       const halfLen = 2.24 + (p.carLength / 1000) * 0.5;
       const profAt = (u: number) => evaluateProceduralProfile(u, p);
-
-      // Unit-space bounding box of the isometric projection.
-      // screenX = (x - z) * cos30, screenY = (x + z) * sin30 - y.
-      const minX = (-halfLen - Z_MAX) * COS30;
-      const maxX = (halfLen + Z_MAX) * COS30;
-      const minY = (-halfLen - Z_MAX) * SIN30 - Y_MAX;
-      const maxY = (halfLen + Z_MAX) * SIN30;
-      const widthU = maxX - minX;
-      const heightU = maxY - minY;
-      const padX = 18;
-      const topPad = 20; // room for the plan label
-      const botPad = 20; // room for the side / front labels
-      const s = (w - padX * 2) / widthU;
-      const h = topPad + heightU * s + botPad;
-      const ox = padX - minX * s;
-      const oy = topPad - minY * s;
-
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-
-      type V3 = [number, number, number];
-      const P = (x: number, y: number, z: number): [number, number] => [
-        ox + (x - z) * COS30 * s,
-        oy + ((x + z) * SIN30 - y) * s,
-      ];
-      const path3 = (pts: V3[]) => {
-        ctx.beginPath();
-        pts.forEach(([x, y, z], i) => {
-          const [sx, sy] = P(x, y, z);
-          if (i === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        });
-        ctx.closePath();
-      };
-      const line3 = (a: V3, b: V3) => {
-        const [ax, ay] = P(...a);
-        const [bx, by] = P(...b);
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
-      };
-
-      // ---- the three panels meeting at the corner
-      // (x = +halfLen, y = Y_MAX, z = +Z_MAX) ----
-      const sideFace: V3[] = [
-        [-halfLen, 0, Z_MAX],
-        [halfLen, 0, Z_MAX],
-        [halfLen, Y_MAX, Z_MAX],
-        [-halfLen, Y_MAX, Z_MAX],
-      ];
-      const planFace: V3[] = [
-        [-halfLen, Y_MAX, -Z_MAX],
-        [halfLen, Y_MAX, -Z_MAX],
-        [halfLen, Y_MAX, Z_MAX],
-        [-halfLen, Y_MAX, Z_MAX],
-      ];
-      const frontFace: V3[] = [
-        [halfLen, 0, -Z_MAX],
-        [halfLen, 0, Z_MAX],
-        [halfLen, Y_MAX, Z_MAX],
-        [halfLen, Y_MAX, -Z_MAX],
-      ];
-
-      // ---- smooth silhouettes traced from the live profile ----
-      const STEPS = 112;
-      const sideSil: V3[] = [];
-      for (let i = 0; i <= STEPS; i++) {
-        const u = i / STEPS;
-        const pr = profAt(u);
-        sideSil.push([-halfLen + u * 2 * halfLen, pr.yTop, Z_MAX]);
-      }
-      for (let i = STEPS; i >= 0; i--) {
-        const u = i / STEPS;
-        sideSil.push([-halfLen + u * 2 * halfLen, profAt(u).yBottom, Z_MAX]);
-      }
-      const planSil: V3[] = [];
-      for (let i = 0; i <= STEPS; i++) {
-        const u = i / STEPS;
-        planSil.push([-halfLen + u * 2 * halfLen, Y_MAX, profAt(u).halfWidth]);
-      }
-      for (let i = STEPS; i >= 0; i--) {
-        const u = i / STEPS;
-        planSil.push([-halfLen + u * 2 * halfLen, Y_MAX, -profAt(u).halfWidth]);
-      }
-      const halfAtY = (y: number) => {
-        let half = 0;
-        for (let k = 0; k < NX; k++) {
-          const pr = profAt((k + 0.5) / NX);
-          if (y >= pr.yBottom && y <= pr.yTop) half = Math.max(half, pr.halfWidth);
-        }
-        return half;
-      };
+      const NX = 56;
+      let maxHalf = 0;
       let yMin = Y_MAX;
-      for (let k = 0; k < NX; k++) yMin = Math.min(yMin, profAt((k + 0.5) / NX).yBottom);
-      const frontSil: V3[] = [];
-      const YS = 56;
-      for (let i = 0; i <= YS; i++) {
-        const y = yMin + (i / YS) * (Y_MAX - yMin);
-        frontSil.push([halfLen, y, halfAtY(y)]);
+      for (let k = 0; k < NX; k++) {
+        const pr = profAt((k + 0.5) / NX);
+        maxHalf = Math.max(maxHalf, pr.halfWidth);
+        yMin = Math.min(yMin, pr.yBottom);
       }
-      for (let i = YS; i >= 0; i--) {
-        const y = yMin + (i / YS) * (Y_MAX - yMin);
-        frontSil.push([halfLen, y, -halfAtY(y)]);
-      }
+      const pad = 8;
 
-      // ---- fine hairline grids, clipped to each face ----
-      const sideGrid: [V3, V3][] = [];
-      for (let x = -halfLen; x <= halfLen + 0.01; x += 0.5)
-        sideGrid.push([[x, 0, Z_MAX], [x, Y_MAX, Z_MAX]]);
-      for (let y = 0; y <= Y_MAX + 0.01; y += 0.25)
-        sideGrid.push([[-halfLen, y, Z_MAX], [halfLen, y, Z_MAX]]);
-      const planGrid: [V3, V3][] = [];
-      for (let x = -halfLen; x <= halfLen + 0.01; x += 0.5)
-        planGrid.push([[x, Y_MAX, -Z_MAX], [x, Y_MAX, Z_MAX]]);
-      for (let z = -Z_MAX; z <= Z_MAX + 0.01; z += 0.5)
-        planGrid.push([[-halfLen, Y_MAX, z], [halfLen, Y_MAX, z]]);
-      const frontGrid: [V3, V3][] = [];
-      for (let z = -Z_MAX; z <= Z_MAX + 0.01; z += 0.5)
-        frontGrid.push([[halfLen, 0, z], [halfLen, Y_MAX, z]]);
-      for (let y = 0; y <= Y_MAX + 0.01; y += 0.25)
-        frontGrid.push([[halfLen, y, -Z_MAX], [halfLen, y, Z_MAX]]);
-
-      const PANEL = "rgba(29,78,216,0.045)";
-      const drawFace = (face: V3[], grid: [V3, V3][], sil: V3[]) => {
-        path3(face);
-        ctx.fillStyle = PANEL;
-        ctx.fill();
-        ctx.strokeStyle = "rgba(17,19,24,0.35)";
+      if (kind === "side") {
+        // x: [-halfLen, halfLen], y: [0, Y_MAX] (y up), ground at y = 0.
+        const s = Math.min((W - pad * 2) / (2 * halfLen), (H - pad * 2) / Y_MAX);
+        const ox = (W - 2 * halfLen * s) / 2;
+        const oy = (H - Y_MAX * s) / 2;
+        const X = (x: number) => ox + (x + halfLen) * s;
+        const Y = (y: number) => oy + (Y_MAX - y) * s;
+        ctx.strokeStyle = HAIRLINE;
         ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(X(-halfLen), Y(0));
+        ctx.lineTo(X(halfLen), Y(0));
         ctx.stroke();
-        ctx.save();
-        path3(face);
-        ctx.clip();
-        ctx.strokeStyle = "rgba(17,19,24,0.06)";
-        ctx.lineWidth = 0.5;
-        for (const [a, b] of grid) line3(a, b);
-        ctx.restore();
-        path3(sil);
-        ctx.fillStyle = "rgba(29,78,216,0.10)";
+        const STEPS = 112;
+        ctx.beginPath();
+        for (let i = 0; i <= STEPS; i++) {
+          const u = i / STEPS;
+          const x = -halfLen + u * 2 * halfLen;
+          if (i === 0) ctx.moveTo(X(x), Y(profAt(u).yTop));
+          else ctx.lineTo(X(x), Y(profAt(u).yTop));
+        }
+        for (let i = STEPS; i >= 0; i--) {
+          const u = i / STEPS;
+          ctx.lineTo(X(-halfLen + u * 2 * halfLen), Y(profAt(u).yBottom));
+        }
+        ctx.closePath();
+        ctx.fillStyle = FILL;
         ctx.fill();
-        ctx.strokeStyle = "#1d4ed8";
+        ctx.strokeStyle = COBALT;
         ctx.lineWidth = 1.5;
         ctx.stroke();
-      };
-
-      // Paint plan, then front, then side (side last = on top).
-      drawFace(planFace, planGrid, planSil);
-      drawFace(frontFace, frontGrid, frontSil);
-      drawFace(sideFace, sideGrid, sideSil);
-
-      // ---- plan centerline (z = 0) ----
-      ctx.save();
-      path3(planFace);
-      ctx.clip();
-      ctx.strokeStyle = "rgba(17,19,24,0.35)";
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1;
-      line3([-halfLen, Y_MAX, 0], [halfLen, Y_MAX, 0]);
-      ctx.restore();
-      ctx.setLineDash([]);
-
-      // ---- wheels on the side face (projected circles = ellipses) ----
-      for (const u of WHEEL_U) {
-        const cx = -halfLen + u * 2 * halfLen;
-        const ring: V3[] = [];
-        for (let i = 0; i <= 28; i++) {
-          const a = (i / 28) * Math.PI * 2;
-          ring.push([cx + Math.cos(a) * WHEEL_R, WHEEL_CY + Math.sin(a) * WHEEL_R, Z_MAX]);
+        for (const u of WHEEL_U) {
+          const cx = X(-halfLen + u * 2 * halfLen);
+          const cy = Y(WHEEL_CY);
+          const r = WHEEL_R * s;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = "#111318";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
+          ctx.fillStyle = "#111318";
+          ctx.fill();
         }
-        path3(ring);
-        ctx.strokeStyle = "#111318";
+      } else if (kind === "plan") {
+        // x: [-halfLen, halfLen], z: [-maxHalf, maxHalf].
+        const s = Math.min(
+          (W - pad * 2) / (2 * halfLen),
+          (H - pad * 2) / (2 * maxHalf),
+        );
+        const ox = (W - 2 * halfLen * s) / 2;
+        const oy = (H - 2 * maxHalf * s) / 2;
+        const X = (x: number) => ox + (x + halfLen) * s;
+        const Z = (z: number) => oy + (maxHalf - z) * s;
+        ctx.strokeStyle = HAIRLINE;
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(X(-halfLen), Z(0));
+        ctx.lineTo(X(halfLen), Z(0));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const STEPS = 112;
+        ctx.beginPath();
+        for (let i = 0; i <= STEPS; i++) {
+          const u = i / STEPS;
+          const x = -halfLen + u * 2 * halfLen;
+          if (i === 0) ctx.moveTo(X(x), Z(profAt(u).halfWidth));
+          else ctx.lineTo(X(x), Z(profAt(u).halfWidth));
+        }
+        for (let i = STEPS; i >= 0; i--) {
+          const u = i / STEPS;
+          ctx.lineTo(X(-halfLen + u * 2 * halfLen), Z(-profAt(u).halfWidth));
+        }
+        ctx.closePath();
+        ctx.fillStyle = FILL;
+        ctx.fill();
+        ctx.strokeStyle = COBALT;
         ctx.lineWidth = 1.5;
         ctx.stroke();
-        const hub: V3[] = [];
-        for (let i = 0; i <= 20; i++) {
-          const a = (i / 20) * Math.PI * 2;
-          hub.push([
-            cx + Math.cos(a) * WHEEL_R * 0.36,
-            WHEEL_CY + Math.sin(a) * WHEEL_R * 0.36,
-            Z_MAX,
-          ]);
+      } else {
+        // front: z horizontal [-maxHalf, maxHalf], y vertical [0, Y_MAX].
+        const halfAtY = (y: number) => {
+          let half = 0;
+          for (let k = 0; k < NX; k++) {
+            const pr = profAt((k + 0.5) / NX);
+            if (y >= pr.yBottom && y <= pr.yTop) half = Math.max(half, pr.halfWidth);
+          }
+          return half;
+        };
+        const s = Math.min((W - pad * 2) / (2 * maxHalf), (H - pad * 2) / Y_MAX);
+        const ox = (W - 2 * maxHalf * s) / 2;
+        const oy = (H - Y_MAX * s) / 2;
+        const Z = (z: number) => ox + (z + maxHalf) * s;
+        const Y = (y: number) => oy + (Y_MAX - y) * s;
+        ctx.strokeStyle = HAIRLINE;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Z(-maxHalf), Y(0));
+        ctx.lineTo(Z(maxHalf), Y(0));
+        ctx.stroke();
+        const YS = 56;
+        ctx.beginPath();
+        for (let i = 0; i <= YS; i++) {
+          const y = yMin + (i / YS) * (Y_MAX - yMin);
+          if (i === 0) ctx.moveTo(Z(halfAtY(y)), Y(y));
+          else ctx.lineTo(Z(halfAtY(y)), Y(y));
         }
-        path3(hub);
-        ctx.fillStyle = "#111318";
+        for (let i = YS; i >= 0; i--) {
+          const y = yMin + (i / YS) * (Y_MAX - yMin);
+          ctx.lineTo(Z(-halfAtY(y)), Y(y));
+        }
+        ctx.closePath();
+        ctx.fillStyle = FILL;
         ctx.fill();
+        ctx.strokeStyle = COBALT;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
-
-      // ---- face labels ----
-      ctx.font = "10px 'IBM Plex Mono', ui-monospace, monospace";
-      ctx.fillStyle = "rgba(17,19,24,0.55)";
-      ctx.textBaseline = "alphabetic";
-      ctx.fillText("XZ · PLAN — 56 × 25", padX, 13);
-      ctx.fillText("XY · SIDE — 56 × 14", padX, h - 6);
-      const frontLabel = "YZ · FRONT — 25 × 14";
-      ctx.fillText(frontLabel, w - padX - ctx.measureText(frontLabel).width, h - 6);
     };
 
     drawRef.current = draw;
     draw();
     const ro = new ResizeObserver(() => drawRef.current());
-    ro.observe(parent);
+    ro.observe(wrap);
     return () => ro.disconnect();
-  }, []);
+  }, [kind]);
 
   useEffect(() => {
     drawRef.current();
   });
 
   return (
+    <div ref={wrapRef} className="h-[132px] w-full min-w-0">
+      <canvas ref={canvasRef} className="block" aria-hidden="true" />
+    </div>
+  );
+}
+
+const LAYERS: {
+  n: string;
+  name: string;
+  plane: string;
+  dims: string;
+  desc: string;
+  kind: Kind;
+}[] = [
+  {
+    n: "1",
+    name: "SIDE VIEW",
+    plane: "XY PLANE",
+    dims: "56 × 14",
+    desc: "Side elevation — length × height",
+    kind: "side",
+  },
+  {
+    n: "2",
+    name: "PLAN VIEW",
+    plane: "XZ PLANE",
+    dims: "56 × 25",
+    desc: "Plan outline — length × width",
+    kind: "plan",
+  },
+  {
+    n: "3",
+    name: "FRONT VIEW",
+    plane: "YZ PLANE",
+    dims: "25 × 14",
+    desc: "Front face — width × height",
+    kind: "front",
+  },
+];
+
+// number | meta | art — shared by layer rows and connector strips.
+const GRID_COLS =
+  "grid-cols-[38px_116px_minmax(0,1fr)] sm:grid-cols-[48px_158px_minmax(0,1fr)]";
+
+export default function Triplane({ params }: { params: DesignParams }) {
+  return (
     <div className="w-full">
-      <canvas ref={canvasRef} className="block w-full" aria-hidden="true" />
+      {LAYERS.map((layer, i) => (
+        <div key={layer.kind}>
+          <div className={`grid items-center gap-3 ${GRID_COLS}`}>
+            <span
+              style={{ fontFamily: "var(--font-display)" }}
+              className="text-[30px] leading-none text-ink-3"
+            >
+              {layer.n}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-mono text-[11px] font-medium tracking-[0.08em] text-ink">
+                {layer.name}
+              </span>
+              <span className="mt-1 block font-mono text-[10px] tracking-[0.06em] text-ink-3">
+                {layer.plane} · {layer.dims}
+              </span>
+              <span className="mt-1 hidden text-[12px] leading-snug text-ink-2 sm:block">
+                {layer.desc}
+              </span>
+            </span>
+            <LayerCanvas kind={layer.kind} params={params} />
+          </div>
+          {i < LAYERS.length - 1 && (
+            <div className={`grid ${GRID_COLS}`} aria-hidden="true">
+              <span />
+              <span />
+              <div className="relative h-[18px]">
+                <i className="absolute left-1/4 top-0 h-full w-px bg-ink-3/40" />
+                <i className="absolute left-1/2 top-0 h-full w-px bg-ink-3/40" />
+                <i className="absolute left-3/4 top-0 h-full w-px bg-ink-3/40" />
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
       <div className="label mt-3 flex flex-wrap gap-x-8 gap-y-1 text-ink-3">
         <span>XY · side · 56 × 14</span>
         <span>XZ · plan · 56 × 25</span>

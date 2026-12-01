@@ -981,6 +981,43 @@ table.bench-table tbody tr:last-child td {
   color: #ffffff;
 }
 
+/* Hero flow controls: play/pause button, speed slider, live Cd chip */
+.play-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  cursor: pointer;
+}
+.play-btn:hover {
+  filter: brightness(1.12);
+}
+.speed-range {
+  flex: 1 1 120px;
+  min-width: 120px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.cd-chip {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+
 .pipe-bus {
   position: relative;
   height: 3px;

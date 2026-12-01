@@ -119,7 +119,7 @@ function MetricCard({
   return (
     <div className="rounded-md border border-chamber-line bg-[#0d1015] px-3.5 py-3.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-[13px] font-medium text-inverse/85">{k}</span>
+        <span className="min-w-0 text-[13px] font-medium leading-[1.3] text-inverse/85">{k}</span>
         <span className="num shrink-0 rounded border border-chamber-line px-1.5 py-0.5 text-[9px] text-inverse/50">
           {tag}
         </span>
@@ -539,7 +539,7 @@ export function Console({
           <div className="mt-4 space-y-[3px]">
             {sensitivities.map((s) => (
               <div key={s.key} className="group flex items-center gap-3">
-                <span className="label w-[38%] shrink-0 truncate text-inverse/60 group-hover:text-inverse/80 sm:w-[30%]">
+                <span className="label w-[38%] shrink-0 leading-[1.4] text-inverse/60 group-hover:text-inverse/80 sm:w-[30%]">
                   {s.label}
                 </span>
                 <div className="relative h-[15px] flex-1 bg-inverse/[0.06]">
