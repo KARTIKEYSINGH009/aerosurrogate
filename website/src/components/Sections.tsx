@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { heroImg } from "@/assets/images";
 import { useCountUp, useInView, usePrefersReducedMotion } from "@/lib/hooks";
 
 export const SECTIONS = [
@@ -303,11 +302,6 @@ export function Hero() {
       id="top"
       className="relative flex min-h-[94vh] scroll-mt-12 flex-col overflow-hidden bg-tunnel"
     >
-      <img
-        src={heroImg}
-        alt="A sports coupe in a wind tunnel test section with smoke ribbons flowing over the bodywork"
-        className="hero-kenburns absolute inset-0 h-full w-full object-cover object-[72%_58%]"
-      />
       <canvas
         ref={smokeRef}
         aria-hidden="true"

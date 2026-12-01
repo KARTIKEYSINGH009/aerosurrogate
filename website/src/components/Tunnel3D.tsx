@@ -143,7 +143,7 @@ export default function Tunnel3D({
       <div className="label pointer-events-none absolute inset-0 text-inverse/60">
         <span className="absolute left-3 top-3">V∞ {windSpeedKmh} km/h · 3D · Sports Coupe</span>
         <span className="absolute right-3 top-3 hidden sm:block">Ribbon smoke · live</span>
-        <span className="absolute bottom-3 left-3 hidden sm:block">Fig. 02 — test section 04</span>
+        <span className="absolute bottom-3 left-3 hidden sm:block">Fig. 01 — test section 04</span>
         <span className="absolute bottom-3 right-3 text-accent-light">Live · browser inference</span>
       </div>
     </div>

@@ -92,7 +92,7 @@ export const SLIDERS: SliderDef[] = [
     min: -1.79,
     max: 2.5,
     step: 0.05,
-    why: 'Sets the rear glass slope; drives wake separation on fastbacks.',
+    why: 'Sets the rear glass slope; drives the wake on fastbacks.',
   },
   {
     key: 'd_winscreen_inclination',

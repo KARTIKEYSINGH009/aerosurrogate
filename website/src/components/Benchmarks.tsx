@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { honestReadImg } from "@/assets/images";
 import { AIR_DENSITY } from "@/lib/physics";
 
 /* BENCH_DATA — verbatim from the Concept A design (test + val rows). */
@@ -269,23 +268,10 @@ export function Benchmarks({
 
         {/* ---- honest read ---- */}
         <div
-          className="mt-16 grid gap-8 border-t pt-10 lg:grid-cols-12 lg:gap-14 lg:mt-24"
+          className="mt-16 border-t pt-10 lg:mt-24"
           style={{ borderColor: "var(--border-light)" }}
         >
-          <figure className="flex min-w-0 flex-col lg:col-span-5">
-            <div className="relative min-h-[420px] flex-1 sm:min-h-[520px]">
-              <img
-                src={honestReadImg}
-                alt="Sports coupe in a wind tunnel, smoke streamlines separating into a turbulent wake behind the rear deck"
-                className="absolute inset-0 h-full w-full rounded-lg object-cover"
-              />
-            </div>
-            <figcaption className="label mt-3 leading-[1.7] text-ink-3">
-              Fig. 06 — the wake, where the remaining error lives. AI-generated illustration,
-              not a wind tunnel test photo.
-            </figcaption>
-          </figure>
-          <div className="min-w-0 lg:col-span-7 lg:col-start-6">
+          <div className="mx-auto max-w-[860px]">
             <span className="label text-accent">6.3 — Honest read</span>
             <p
               style={{

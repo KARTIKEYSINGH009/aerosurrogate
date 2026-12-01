@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { heroImg } from "@/assets/images";
 import { usePrefersReducedMotion } from "@/lib/hooks";
 
 const STEP_DATA = [
@@ -92,23 +91,21 @@ export function Architecture() {
   return (
     <section id="architecture" className="sec-white">
       <div className="wrap">
-        <div className="split-top">
-          <div className="min-w-0">
-            <p className="eyebrow">01 · The Bottleneck &amp; Pipeline</p>
-            <h2 className="sec-h2">
-              Hours of RANS CFD collapsed into sub-millisecond inference.
-            </h2>
-            <div style={{ height: 1, background: "var(--border-light)", margin: "20px 0 14px" }} />
-            <p style={{ margin: 0, fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.65 }}>
-              Instead of queuing an overnight mesh-and-solve cycle for every styling tweak,
-              AeroSurrogate runs browser-native TypeScript LightGBM tree-walkers for Cd
-              alongside a 71,811-parameter joint MLP for Cl, frontal area, and 75 kWh EV
-              range.
-            </p>
-          </div>
+        <div style={{ maxWidth: "780px" }}>
+          <p className="eyebrow">01 · The Bottleneck &amp; Pipeline</p>
+          <h2 className="sec-h2">
+            Hours of RANS CFD collapsed into sub-millisecond inference.
+          </h2>
+          <div style={{ height: 1, background: "var(--border-light)", margin: "20px 0 14px" }} />
+          <p style={{ margin: 0, fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.65 }}>
+            Instead of queuing an overnight mesh-and-solve cycle for every styling tweak,
+            AeroSurrogate runs browser-native TypeScript LightGBM tree-walkers for Cd
+            alongside a 71,811-parameter joint MLP for Cl, frontal area, and 75 kWh EV
+            range.
+          </p>
+        </div>
 
-          <div className="min-w-0">
-            <div className="race-box" ref={raceRef}>
+        <div className="race-box" ref={raceRef} style={{ marginTop: 28 }}>
               <div
                 style={{
                   display: "flex",
@@ -178,24 +175,6 @@ export function Architecture() {
                   <div className="bar-surrogate" ref={surRef} />
                 </div>
               </div>
-            </div>
-
-            <figure style={{ margin: "16px 0 0" }}>
-              <img
-                src={heroImg}
-                alt="A sports coupe in a wind tunnel test section with smoke ribbons flowing over the bodywork"
-                className="block w-full rounded-lg border"
-                style={{ borderColor: "var(--border-light)", aspectRatio: "16 / 9", objectFit: "cover" }}
-                loading="lazy"
-              />
-              <figcaption
-                className="mono"
-                style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 8 }}
-              >
-                Fig. 01 — Sports Coupe in the test section
-              </figcaption>
-            </figure>
-          </div>
         </div>
 
         {/* Clickable 3-Stage Architecture Stepper */}

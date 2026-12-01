@@ -1,5 +1,3 @@
-import { honestReadImg } from "@/assets/images";
-
 interface Row {
   metric: string;
   note: string;
@@ -238,19 +236,6 @@ export function Validation() {
 
         {/* ---- honest read ---- */}
         <div className="mt-16 grid gap-8 border-t border-ink pt-10 lg:grid-cols-12 lg:gap-14 lg:mt-24">
-          <figure className="flex min-w-0 flex-col lg:col-span-5">
-            <div className="relative min-h-[420px] flex-1 sm:min-h-[520px]">
-              <img
-                src={honestReadImg}
-                alt="Sports coupe in a wind tunnel, smoke streamlines separating into a turbulent wake behind the rear deck"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
-            </div>
-            <figcaption className="label mt-3 leading-[1.7] text-ash">
-              Fig. 06 — the wake, where the remaining error lives. AI-generated illustration,
-              not a wind tunnel test photo.
-            </figcaption>
-          </figure>
           <div className="min-w-0 lg:col-span-7 lg:col-start-6">
             <span className="label text-rosso">6.3 — Honest read</span>
             <p className="serif-voice mt-4 text-[clamp(1.45rem,3vw,2.35rem)] text-ink">

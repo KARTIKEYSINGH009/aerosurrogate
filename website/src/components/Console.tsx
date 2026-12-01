@@ -56,16 +56,19 @@ function Dial({
   const fmt = (v: number) => (spec.unit === "mm" ? `${Math.round(v)} mm` : `${v.toFixed(2)}°`);
   return (
     <div className="border-b border-chamber-line pb-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="label min-w-0 text-inverse/70">
-          {spec.label}
-          <span className="ml-2 hidden text-inverse/45 xl:inline">
-            {SLIDER_KEY_TO_GEOMETRY[spec.key]}
-          </span>
-        </span>
+      {/* Header row carries ONLY the short label and the value. The geometry
+          key lives on its own line below: putting label + key + value in one
+          flex row made the header's min-content (~250px) wider than the
+          221px xl 2-column cells, so the key text painted across the value
+          and into the next cell ("1.12°" touching "ROOF HEIGHT"). */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
+        <span className="label truncate text-inverse/70">{spec.label}</span>
         <span className="num shrink-0 whitespace-nowrap text-[13px] font-medium text-inverse">
           {fmt(value)}
         </span>
+      </div>
+      <div className="num mt-1 truncate text-[9px] tracking-[0.14em] text-inverse/40">
+        {SLIDER_KEY_TO_GEOMETRY[spec.key]}
       </div>
       <input
         type="range"

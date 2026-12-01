@@ -151,7 +151,7 @@ export function Roadmap({ params }: { params: DesignParams }) {
                 className="mt-4 border-t pt-3 font-mono text-[12px] leading-relaxed text-ink-3"
                 style={{ borderColor: "var(--border-light)" }}
               >
-                <span className="text-accent">Fig. 03 — schematic</span> — triplane voxel
+                <span className="text-accent">Fig. 02 — schematic</span> — triplane voxel
                 sketch re-projected from the live geometry above, not a real triplane
                 extraction. The encoder reads 128×128 depth maps per plane. Cobalt cells mark
                 the surface shell the encoder reads; the interior is the occupancy mass it has
