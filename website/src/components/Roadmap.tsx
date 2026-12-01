@@ -145,15 +145,15 @@ export function Roadmap({ params }: { params: DesignParams }) {
               </div>
             </div>
 
-            <div className="min-w-0">
+            <div className="flex min-w-0 flex-col justify-center">
               <Triplane params={params} />
               <p
                 className="mt-4 border-t pt-3 font-mono text-[12px] leading-relaxed text-ink-3"
                 style={{ borderColor: "var(--border-light)" }}
               >
-                <span className="text-accent">Fig. 02 — schematic</span> — triplane voxel
+                <span className="text-accent">Fig. 02 — schematic</span> — triplane
                 sketch re-projected from the live geometry above, not a real triplane
-                extraction. The encoder reads 128×128 depth maps per plane. Cobalt cells mark
+                extraction. The encoder reads 128×128 depth maps per plane. Cobalt outlines mark
                 the surface shell the encoder reads; the interior is the occupancy mass it has
                 to infer. Voxel resolution 56 × 25 × 14.
               </p>

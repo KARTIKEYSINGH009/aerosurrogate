@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   computeLiveSensitivities,
   DEFAULT_DESIGN_PARAMS,
@@ -44,7 +44,18 @@ const WHY: Record<string, string> = {
   b_ramp_angle: "Underbody ramp into the diffuser; pairs with diffuser angle.",
 };
 
-function Dial({
+/**
+ * One slider as a full-width row, matching the reference layout:
+ * label + geometry key on the left, value centered above the slider
+ * track (min / max underneath), short description on the far right.
+ * Below xl the row stacks: label + key, then value + slider, then
+ * description — so the key never collides with the value at any width.
+ * The geometry key stays on its own line below the label (the dial
+ * fix): putting label + key + value in one flex row made the header's
+ * min-content (~250px) wider than the old 221px 2-column cells, so the
+ * key text painted across the value and into the next cell.
+ */
+function SliderRow({
   spec,
   value,
   onChange,
@@ -55,59 +66,64 @@ function Dial({
 }) {
   const fmt = (v: number) => (spec.unit === "mm" ? `${Math.round(v)} mm` : `${v.toFixed(2)}°`);
   return (
-    <div className="border-b border-chamber-line pb-3">
-      {/* Header row carries ONLY the short label and the value. The geometry
-          key lives on its own line below: putting label + key + value in one
-          flex row made the header's min-content (~250px) wider than the
-          221px xl 2-column cells, so the key text painted across the value
-          and into the next cell ("1.12°" touching "ROOF HEIGHT"). */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-        <span className="label truncate text-inverse/70">{spec.label}</span>
-        <span className="num shrink-0 whitespace-nowrap text-[13px] font-medium text-inverse">
-          {fmt(value)}
-        </span>
-      </div>
-      <div className="num mt-1 truncate text-[9px] tracking-[0.14em] text-inverse/40">
-        {SLIDER_KEY_TO_GEOMETRY[spec.key]}
-      </div>
-      <input
-        type="range"
-        className="dial dial-dark mt-1"
-        min={spec.min}
-        max={spec.max}
-        step={spec.step}
-        value={value}
-        aria-label={`${spec.label} in ${spec.unit}`}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-      />
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="label min-w-0 text-[9px] tracking-[0.14em] text-inverse/55">
+    <div className="border-b border-chamber-line py-3 first:pt-0 last:border-b-0 last:pb-0">
+      <div className="grid gap-x-4 gap-y-1.5 xl:grid-cols-[150px_minmax(0,1fr)_128px] xl:gap-y-0">
+        <div className="min-w-0">
+          <div className="truncate text-[13px] font-medium text-inverse">{spec.label}</div>
+          <div className="num mt-1 truncate text-[8.5px] tracking-[0.08em] text-inverse/40">
+            {SLIDER_KEY_TO_GEOMETRY[spec.key]}
+          </div>
+        </div>
+        <div className="min-w-0">
+          <div className="num text-center text-[13px] font-medium text-inverse">
+            {fmt(value)}
+          </div>
+          <input
+            type="range"
+            className="dial dial-dark mt-1 w-full"
+            min={spec.min}
+            max={spec.max}
+            step={spec.step}
+            value={value}
+            aria-label={`${spec.label} in ${spec.unit}`}
+            onChange={(e) => onChange(parseFloat(e.target.value))}
+          />
+          <div className="num mt-0.5 flex justify-between text-[9px] text-inverse/55">
+            <span>{spec.min}</span>
+            <span>{spec.max}</span>
+          </div>
+        </div>
+        <div className="min-w-0 text-[11px] leading-[1.55] text-inverse/55">
           {WHY[SLIDER_KEY_TO_GEOMETRY[spec.key]] ?? ""}
-        </span>
-        <span className="num shrink-0 whitespace-nowrap text-[9px] text-inverse/55">
-          {spec.min}–{spec.max}
-        </span>
+        </div>
       </div>
     </div>
   );
 }
 
-function Gauge({
+function MetricCard({
   k,
+  tag,
   v,
   unit,
   sub,
   accent,
 }: {
   k: string;
+  tag: string;
   v: string;
   unit?: string;
   sub: string;
   accent?: boolean;
 }) {
   return (
-    <div className="px-3 py-3.5 sm:px-4">
-      <div className="label text-inverse/60">{k}</div>
+    <div className="rounded-md border border-chamber-line bg-[#0d1015] px-3.5 py-3.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate text-[13px] font-medium text-inverse/85">{k}</span>
+        <span className="num shrink-0 rounded border border-chamber-line px-1.5 py-0.5 text-[9px] text-inverse/50">
+          {tag}
+        </span>
+      </div>
       <div
         className={`num mt-2 flex flex-wrap items-baseline gap-x-1 text-[clamp(1.25rem,2.4vw,1.9rem)] font-medium leading-none ${
           accent ? "text-accent-light" : "text-inverse"
@@ -118,6 +134,23 @@ function Gauge({
       </div>
       <div className="label mt-2 leading-[1.5] text-inverse/55">{sub}</div>
     </div>
+  );
+}
+
+function PanelTitle({ children }: { children: ReactNode }) {
+  return (
+    <h3
+      style={{
+        fontFamily: "var(--font-display)",
+        fontSize: 15,
+        fontWeight: 400,
+        letterSpacing: "0.01em",
+        color: "var(--text-inverse)",
+        margin: 0,
+      }}
+    >
+      {children}
+    </h3>
   );
 }
 
@@ -163,7 +196,6 @@ export function Console({
   const effArea =
     phase === "done" && optResult ? optResult.bestFrontalAreaM2 : pred.frontalArea;
   const effRange = cruisingRangeKm(effCd, effArea, HIGHWAY_SPEED_KMH);
-  const dCd = effCd - base.cd;
   const dRange = ((effRange - baseRange) / baseRange) * 100;
   const effCda = effCd * effArea;
 
@@ -264,171 +296,190 @@ export function Console({
           </span>
         </div>
 
-        <div className="grid gap-8 pt-8 lg:grid-cols-12 lg:gap-10">
-          {/* ---- dials ---- */}
-          <div className="min-w-0 lg:col-span-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-              <h3
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: "clamp(1.25rem,2vw,1.6rem)",
-                  fontWeight: 400,
-                  letterSpacing: "0.01em",
-                  color: "var(--text-inverse)",
-                }}
-              >
-                Geometry
-              </h3>
-              <span className="label text-inverse/55">6 of 23 parameters</span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              {DESIGN_SLIDERS.map((spec) => (
-                <Dial
-                  key={spec.key}
-                  spec={spec}
-                  value={params[spec.key]}
-                  onChange={(v) => set(spec.key, v)}
-                />
-              ))}
-            </div>
-
-            <p className="label mt-4 leading-[1.7] text-inverse/50">
-              The other 17 parameters stay pinned to sample design {SAMPLE_DESIGN.id}.
-              Ranges are the real dataset min/max for each parameter.
-            </p>
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              <button
-                onClick={run}
-                disabled={phase === "running"}
-                className="flex-1 rounded-md bg-accent px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {phase === "running" ? "Optimizing…" : "▶ Run optimizer"}
-              </button>
-              <button
-                onClick={reset}
-                className="rounded-md border border-chamber-line px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-inverse/70 transition-colors hover:border-inverse hover:text-inverse"
-              >
-                Reset
-              </button>
-            </div>
-
-            <ul className="mt-4 space-y-1.5">
-              {CONSTRAINTS.map((c) => (
-                <li key={c} className="label flex items-start gap-2 text-inverse/55">
-                  <span className="mt-[3px] h-[5px] w-[5px] shrink-0 bg-accent-light/70" />
-                  {c}
-                </li>
-              ))}
-            </ul>
-
-            {phase === "done" && optResult && (
-              <div className="rise mt-4 rounded-md border border-accent-light/40 bg-accent/15 p-4">
-                <div className="label text-accent-light">Search result · 23-parameter optimum</div>
-                <div className="mt-2.5 grid grid-cols-3 gap-3">
-                  <div>
-                    <div className="num text-[17px] text-inverse">{optResult.bestCd.toFixed(4)}</div>
-                    <div className="label mt-1 text-inverse/60">final Cd</div>
-                  </div>
-                  <div>
-                    <div className="num text-[17px] text-accent-light">{delta(optResult.cdDelta, "", 4)}</div>
-                    <div className="label mt-1 text-inverse/60">Δ Cd</div>
-                  </div>
-                  <div>
-                    <div className="num text-[17px] text-accent-light">
-                      +{Math.round(optResult.rangeGainKm)} km
-                    </div>
-                    <div className="label mt-1 text-inverse/60">range gain</div>
-                  </div>
-                </div>
-                <div className="label mt-3 border-t border-accent-light/25 pt-3 text-inverse/70">
-                  {optResult.trials} trials · {Math.round(optResult.elapsedMs)} ms · seeded random
-                  search + coordinate descent
-                </div>
-                {belowRange && (
-                  <p className="label mt-2 leading-[1.7]" style={{ color: "#F97066" }}>
-                    Below the training Cd range of {OPTIMIZER_RESULT.trainingMinCd.toFixed(3)} –{" "}
-                    {OPTIMIZER_RESULT.trainingMaxCd.toFixed(3)}: an extrapolation, not a measured
-                    design.
-                  </p>
-                )}
+        <div className="grid gap-6 pt-8 lg:grid-cols-12">
+          {/* ---- left: geometry + search result ---- */}
+          <div className="flex min-w-0 flex-col gap-6 lg:col-span-5">
+            <div className="rounded-lg border border-chamber-line bg-chamber-panel p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <PanelTitle>Geometry &amp; Parameters</PanelTitle>
+                <span className="label text-inverse/55">6 of 23 parameters</span>
               </div>
-            )}
+
+              <div className="mt-4">
+                {DESIGN_SLIDERS.map((spec) => (
+                  <SliderRow
+                    key={spec.key}
+                    spec={spec}
+                    value={params[spec.key]}
+                    onChange={(v) => set(spec.key, v)}
+                  />
+                ))}
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button
+                  onClick={run}
+                  disabled={phase === "running"}
+                  className="flex-1 rounded-md bg-accent px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {phase === "running" ? "Optimizing…" : "▶ Run optimizer"}
+                </button>
+                <button
+                  onClick={reset}
+                  className="rounded-md border border-chamber-line px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-inverse/70 transition-colors hover:border-inverse hover:text-inverse"
+                >
+                  Reset
+                </button>
+              </div>
+
+              <div className="mt-4 rounded-md border border-chamber-line bg-[#0d1015] p-4">
+                <ul className="space-y-1.5">
+                  {CONSTRAINTS.map((c) => (
+                    <li key={c} className="label flex items-start gap-2 text-inverse/55">
+                      <span className="mt-[3px] h-[5px] w-[5px] shrink-0 bg-accent-light/70" />
+                      {c}
+                    </li>
+                  ))}
+                </ul>
+                <p className="label mt-3 leading-[1.7] text-inverse/50">
+                  The other 17 parameters stay pinned to sample design {SAMPLE_DESIGN.id}.
+                  Ranges are the real dataset min/max for each parameter.
+                </p>
+              </div>
+            </div>
+
+            {/* Search result: only filled once the optimizer has run. Before
+                that it stays neutral — never a pre-filled result. Pinned to
+                the bottom of the left column so the columns end together. */}
+            <div className="mt-auto rounded-lg border border-chamber-line bg-chamber-panel p-5">
+              <PanelTitle>Search Result — 23-Parameter Optimum</PanelTitle>
+              {phase === "done" && optResult ? (
+                <>
+                  <div className="mt-4 grid grid-cols-3 gap-3">
+                    <div>
+                      <div className="num text-[17px] text-inverse">{optResult.bestCd.toFixed(4)}</div>
+                      <div className="label mt-1 text-inverse/60">final Cd</div>
+                    </div>
+                    <div>
+                      <div className="num text-[17px] text-accent-light">{delta(optResult.cdDelta, "", 4)}</div>
+                      <div className="label mt-1 text-inverse/60">Δ Cd</div>
+                    </div>
+                    <div>
+                      <div className="num text-[17px] text-accent-light">
+                        +{Math.round(optResult.rangeGainKm)} km
+                      </div>
+                      <div className="label mt-1 text-inverse/60">range gain</div>
+                    </div>
+                  </div>
+                  <div className="label mt-3 border-t border-chamber-line pt-3 text-inverse/70">
+                    {optResult.trials} trials · {Math.round(optResult.elapsedMs)} ms · seeded random
+                    search + coordinate descent
+                  </div>
+                  {belowRange && (
+                    <p className="label mt-2 leading-[1.7]" style={{ color: "#F97066" }}>
+                      Below the training Cd range of {OPTIMIZER_RESULT.trainingMinCd.toFixed(3)} –{" "}
+                      {OPTIMIZER_RESULT.trainingMaxCd.toFixed(3)}: an extrapolation, not a measured
+                      design.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 text-[13px] leading-relaxed text-inverse/60">
+                    No search run yet — run the optimizer to search all 23 parameters from the
+                    current design (Cd {base.cd.toFixed(4)}, range {Math.round(baseRange)} km) and
+                    find the optimum.
+                  </p>
+                  <div className="label mt-3 border-t border-chamber-line pt-3 text-inverse/70">
+                    Seeded random search + coordinate descent · judged by the hybrid model
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
-          {/* ---- view + gauges ---- */}
-          <div className="min-w-0 lg:col-span-7">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <span className="label text-inverse/55">
-                {mode === "hero" ? "Sports Coupe · hero" : "Sports Coupe · live morph"}
-              </span>
-              <span className="label text-inverse/40">
-                One car — the coupe morphs with the sliders
-              </span>
+          {/* ---- right: viewport + metrics + conformal ---- */}
+          <div className="flex min-w-0 flex-col gap-6 lg:col-span-7">
+            <div className="rounded-lg border border-chamber-line bg-chamber-panel p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
+                <span className="label text-inverse/55">
+                  {mode === "hero" ? "Sports Coupe · hero" : "Sports Coupe · live morph"}
+                </span>
+                <span className="label text-inverse/40">
+                  One car — the coupe morphs with the sliders
+                </span>
+              </div>
+
+              <Tunnel3D
+                designParams={params}
+                cd={effCd}
+                windSpeedKmh={110}
+                mode={mode}
+                motionPaused={reduced}
+              />
             </div>
 
-            <Tunnel3D
-              designParams={params}
-              cd={effCd}
-              windSpeedKmh={110}
-              mode={mode}
-              motionPaused={reduced}
-            />
-
-            <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-chamber-line bg-chamber-line sm:grid-cols-3">
-              {[
-                {
-                  k: "Cd",
-                  v: effCd.toFixed(3),
-                  sub: `± ${CONFORMAL_HALF_WIDTH_95.toFixed(4)} · 95 % interval`,
-                  accent: true,
-                },
-                {
-                  k: "Cl",
-                  v: effCl.toFixed(3),
-                  sub: "R² 0.38 · low confidence",
-                  accent: false,
-                },
-                {
-                  k: "Frontal area",
-                  v: effArea.toFixed(2),
-                  unit: "m²",
-                  sub: "R² 0.999 · near-deterministic",
-                  accent: false,
-                },
-                {
-                  k: "Drag area",
-                  v: effCda.toFixed(3),
-                  unit: "m²",
-                  sub: "Cd × A · range driver",
-                  accent: false,
-                },
-                {
-                  k: "EV highway range",
-                  v: String(Math.round(effRange)),
-                  unit: "km",
-                  sub: `${dRange >= 0 ? "+" : "−"}${Math.abs(dRange).toFixed(1)}% vs. sample`,
-                  accent: true,
-                },
-                {
-                  k: "Latency",
-                  v: "0.21",
-                  unit: "ms",
-                  sub: "single prediction · CPU",
-                  accent: false,
-                },
-              ].map((c) => (
-                <div key={c.k} className="bg-chamber-panel">
-                  <Gauge k={c.k} v={c.v} unit={c.unit} sub={c.sub} accent={c.accent} />
-                </div>
-              ))}
+            <div className="rounded-lg border border-chamber-line bg-chamber-panel p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <PanelTitle>Key Aero Metrics</PanelTitle>
+                <span className="label text-inverse/55">
+                  {phase === "done"
+                    ? "Optimized · 23-parameter optimum"
+                    : phase === "running"
+                      ? "Optimizing…"
+                      : `Sample design · ${SAMPLE_DESIGN.id}`}
+                </span>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <MetricCard
+                  k="Drag Coefficient"
+                  tag="CD"
+                  v={effCd.toFixed(3)}
+                  sub={`± ${CONFORMAL_HALF_WIDTH_95.toFixed(4)} · 95 % interval`}
+                  accent
+                />
+                <MetricCard
+                  k="Lift Coefficient"
+                  tag="CL"
+                  v={effCl.toFixed(3)}
+                  sub="R² 0.38 · low confidence"
+                />
+                <MetricCard
+                  k="Frontal Area"
+                  tag="A"
+                  v={effArea.toFixed(2)}
+                  unit="m²"
+                  sub="R² 0.999 · near-deterministic"
+                />
+                <MetricCard
+                  k="Drag Area"
+                  tag="CD A"
+                  v={effCda.toFixed(3)}
+                  unit="m²"
+                  sub="Cd × A · range driver"
+                />
+                <MetricCard
+                  k="EV Highway Range"
+                  tag="EV"
+                  v={String(Math.round(effRange))}
+                  unit="km"
+                  sub={`${dRange >= 0 ? "+" : "−"}${Math.abs(dRange).toFixed(1)}% vs. sample`}
+                  accent
+                />
+                <MetricCard
+                  k="Latency"
+                  tag="t"
+                  v="0.21"
+                  unit="ms"
+                  sub="Single prediction · CPU"
+                />
+              </div>
             </div>
 
             {/* conformal interval strip — real LightGBM Cd intervals */}
-            <div className="mt-5 rounded-lg border border-chamber-line bg-chamber-panel p-4 sm:p-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-chamber-line pb-3">
-                <span className="label text-inverse/60">Split-conformal interval · Cd</span>
+            <div className="mt-auto rounded-lg border border-chamber-line bg-chamber-panel p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <PanelTitle>Split-Conformal Interval — CD</PanelTitle>
                 <span className="num text-[11px] text-inverse/60">
                   [{(effCd - CONFORMAL_HALF_WIDTH_95).toFixed(3)},{" "}
                   {(effCd + CONFORMAL_HALF_WIDTH_95).toFixed(3)}]
@@ -478,11 +529,11 @@ export function Console({
           </div>
         </div>
 
-        {/* ---- live sensitivity (from the real ONNX model) ---- */}
-        <div className="mt-10 rounded-lg border border-chamber-line bg-chamber-panel p-4 sm:p-6 lg:mt-14">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-chamber-line pb-3">
-            <span className="label text-inverse/60">Fig. 3.2 — live sensitivity, |dCd/dp| × span</span>
-            <span className="label text-inverse/55">recomputed from the hybrid model on every move</span>
+        {/* ---- live sensitivity (from the real hybrid model) ---- */}
+        <div className="mt-6 rounded-lg border border-chamber-line bg-chamber-panel p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <PanelTitle>Live Sensitivity — d(CD)/dP (Span Normalized)</PanelTitle>
+            <span className="label text-inverse/55">Recomputed from the hybrid model on every move</span>
           </div>
 
           <div className="mt-4 space-y-[3px]">
