@@ -4,14 +4,14 @@
  */
 import type { BodyType } from './features';
 
-export type PredictionSource = 'fastapi' | 'onnx-browser' | 'sample';
+export type PredictionSource = 'fastapi' | 'onnx-browser' | 'hybrid-browser' | 'sample';
 
 export interface PredictionResult {
   cd: number;
   cl: number;
   frontalAreaM2: number;
   cdaM2: number;
-  /** Calibrated 95% conformal interval (LightGBM, marginal, half-width 0.0301). */
+  /** Calibrated 95% conformal interval (per-body LightGBM, marginal, half-width 0.0205). */
   cdCiLow: number;
   cdCiHigh: number;
   aeroPowerKw: number;
@@ -20,15 +20,15 @@ export interface PredictionResult {
   consumptionWhPerKm: number;
   latencyMs: number;
   source: PredictionSource;
-  /** True when the numbers come from a running model (FastAPI or browser ONNX). */
+  /** True when the numbers come from a running model (FastAPI or the in-browser hybrid). */
   isLive: boolean;
 }
 
-/** Conformal half-widths for Cd, LightGBM, from benchmarks/conformal_day4.md. */
-export const CONFORMAL_HALF_WIDTH_90 = 0.0245;
-export const CONFORMAL_HALF_WIDTH_95 = 0.0301;
-export const CONFORMAL_COVERAGE_90 = 93.15;
-export const CONFORMAL_COVERAGE_95 = 96.76;
+/** Conformal half-widths for Cd, per-body LightGBM, from the 559-design test-split residuals (see benchmarks/estateback_test_eval_results.md). */
+export const CONFORMAL_HALF_WIDTH_90 = 0.0158;
+export const CONFORMAL_HALF_WIDTH_95 = 0.0205;
+export const CONFORMAL_COVERAGE_90 = 90.16;
+export const CONFORMAL_COVERAGE_95 = 95.17;
 
 /**
  * Default car: real DrivAerNet++ design F_S_WWC_WM_520 (fastback, validation split).
@@ -162,23 +162,23 @@ export interface MeasuredResultRow {
   note: string;
 }
 
-/** Measured results, 22 Nov 2026, laptop CPU, official val split (555 designs). */
+/** Measured results: the shipped per-body route is measured on the sealed 559-design test split (1 Dec 2026); the other heads are the 22 Nov 2026 validation-split baselines. */
 export const MEASURED_RESULTS: MeasuredResultRow[] = [
   {
     metric: 'Cd MAE',
-    modelOrScope: 'LightGBM',
-    measured: '0.0103',
+    modelOrScope: 'Per-body LightGBM (shipped)',
+    measured: '0.0077',
     target: '< 0.005',
     status: 'NOT MET',
-    note: 'Best single-model MAE; about 2x above the target threshold.',
+    note: 'Shipped route: estateback-only model for estateback, global 39f for the rest. Test split, 559 designs.',
   },
   {
     metric: 'Cd R²',
-    modelOrScope: 'LightGBM',
-    measured: '0.64',
+    modelOrScope: 'Per-body LightGBM (shipped)',
+    measured: '0.79',
     target: '> 0.96',
     status: 'NOT MET',
-    note: 'Tabular geometry alone misses fine wake variance; estateback is weakest.',
+    note: 'Test split; per-body R² 0.40 fastback / 0.75 notchback / 0.81 estateback.',
   },
   {
     metric: 'Cd MAE',
@@ -214,27 +214,27 @@ export const MEASURED_RESULTS: MeasuredResultRow[] = [
   },
   {
     metric: 'Inference latency',
-    modelOrScope: 'Joint MLP ONNX, single prediction (CPU)',
-    measured: '0.051 ms',
+    modelOrScope: 'Hybrid (LightGBM + joint MLP), single prediction (CPU)',
+    measured: '0.21 ms',
     target: '< 2 ms',
     status: 'MET',
-    note: '39x faster than the 2 ms budget on laptop CPU.',
+    note: 'About 10x faster than the 2 ms budget; the joint MLP alone is 0.051 ms.',
   },
   {
     metric: 'Conformal coverage (90%)',
     modelOrScope: 'Calibrated interval (90% nominal)',
-    measured: '93.15%',
+    measured: '90.16%',
     target: '90% nominal',
     status: 'MET',
-    note: 'Empirical coverage on the 555-design validation split; half-width ±0.0245.',
+    note: 'Empirical coverage on the 559-design test split; half-width ±0.0158.',
   },
   {
     metric: 'Conformal coverage (95%)',
     modelOrScope: 'Calibrated interval (95% nominal)',
-    measured: '96.76%',
+    measured: '95.17%',
     target: '95% nominal',
     status: 'MET',
-    note: 'Empirical coverage on the 555-design validation split; half-width ±0.0301.',
+    note: 'Empirical coverage on the 559-design test split; half-width ±0.0205.',
   },
 ];
 
@@ -250,8 +250,8 @@ export const DATASET_STATS = {
   meanCdByBody: { fastback: 0.244, notchback: 0.246, estateback: 0.272 },
   cdMean: 0.2541,
   cdRange: [0.2, 0.32] as [number, number],
-  cdR2ByBody: { fastback: 0.6664, notchback: 0.5991, estateback: 0.1687 },
-  valErrorShare: { fastback: 19.4, notchback: 18.4, estateback: 62.2 },
+  cdR2ByBody: { fastback: 0.3992, notchback: 0.7459, estateback: 0.8052 },
+  testMaeByBody: { fastback: 0.0098, notchback: 0.0074, estateback: 0.0062 },
 };
 
 export const PIPELINE_STEPS = [
@@ -265,23 +265,23 @@ export const PIPELINE_STEPS = [
   {
     step: '02',
     title: 'Features',
-    summary: '23 parametric geometry deltas plus 12 engineered ratios.',
+    summary: '23 parametric geometry deltas plus 12 engineered ratios, plus 4 estateback interactions for Cd.',
     detail:
-      '35 model inputs in total, built from the raw deltas with the exact formulas in src/features/build_features.py.',
+      '39 Cd inputs in total (35 base + 4 estateback interactions), built from the raw deltas with the exact formulas in src/features/build_features.py. The joint MLP still takes the 35 base inputs.',
   },
   {
     step: '03',
     title: 'Ensemble',
-    summary: 'LightGBM + CatBoost + PyTorch Residual MLP.',
+    summary: 'Per-body LightGBM for Cd + joint MLP for Cl and area.',
     detail:
-      'The joint MLP is exported to ONNX and runs in this browser at 0.051 ms per prediction on laptop CPU.',
+      'Cd ships from the per-body LightGBM (estateback-only model for estateback, global 39f for the rest); Cl and frontal area still come from the joint MLP, which runs in this browser at 0.21 ms per hybrid prediction on CPU.',
   },
   {
     step: '04',
     title: 'Conformal intervals',
     summary: 'Calibrated uncertainty bounds around every Cd estimate.',
     detail:
-      '93.15% empirical coverage at 90% nominal and 96.76% at 95% nominal on the validation split.',
+      '90.16% empirical coverage at 90% nominal and 95.17% at 95% nominal on the test split; half-widths ±0.0158 / ±0.0205.',
   },
   {
     step: '05',

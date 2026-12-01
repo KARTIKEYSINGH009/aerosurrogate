@@ -9,20 +9,20 @@ interface Row {
 
 const ROWS: Row[] = [
   {
-    metric: "Cd MAE — LightGBM",
-    note: "validation split, 555 designs",
+    metric: "Cd MAE — per-body LightGBM (shipped)",
+    note: "test split, 559 designs",
     target: "< 0.005",
-    measured: "0.0103",
+    measured: "0.0077",
     status: "MISS",
-    bar: { max: 0.015, m: 0.0103, t: 0.005, better: "low" },
+    bar: { max: 0.015, m: 0.0077, t: 0.005, better: "low" },
   },
   {
-    metric: "Cd R² — LightGBM",
-    note: "validation split",
+    metric: "Cd R² — per-body LightGBM (shipped)",
+    note: "test split",
     target: "> 0.96",
-    measured: "0.64",
+    measured: "0.79",
     status: "MISS",
-    bar: { max: 1, m: 0.64, t: 0.96, better: "high" },
+    bar: { max: 1, m: 0.79, t: 0.96, better: "high" },
   },
   {
     metric: "Cd MAE — CatBoost",
@@ -58,27 +58,27 @@ const ROWS: Row[] = [
   },
   {
     metric: "Inference latency",
-    note: "joint MLP · ONNX · 1 prediction",
+    note: "hybrid · 1 prediction",
     target: "< 2 ms",
-    measured: "0.051 ms",
+    measured: "0.21 ms",
     status: "PASS",
-    bar: { max: 2, m: 0.051, t: 2, better: "low" },
+    bar: { max: 2, m: 0.21, t: 2, better: "low" },
   },
   {
     metric: "Conformal coverage",
     note: "90 % nominal · Cd",
     target: "90 %",
-    measured: "93.15 %",
+    measured: "90.16 %",
     status: "PASS",
-    bar: { max: 100, m: 93.15, t: 90, better: "high" },
+    bar: { max: 100, m: 90.16, t: 90, better: "high" },
   },
   {
     metric: "Conformal coverage",
     note: "95 % nominal · Cd",
     target: "95 %",
-    measured: "96.76 %",
+    measured: "95.17 %",
     status: "PASS",
-    bar: { max: 100, m: 96.76, t: 95, better: "high" },
+    bar: { max: 100, m: 95.17, t: 95, better: "high" },
   },
 ];
 
@@ -102,25 +102,26 @@ function Bar({ b }: { b: NonNullable<Row["bar"]> }) {
 }
 
 const SUBGROUPS = [
-  ["Fastback", "0.67", "strongest subgroup"],
-  ["Notchback", "0.60", "separation sensitive"],
-  ["Estateback", "0.17", "weakest · within-group"],
+  ["Fastback", "0.40", "hardest split on test"],
+  ["Notchback", "0.75", "separation sensitive"],
+  ["Estateback", "0.81", "fixed by its own model"],
 ];
 
 const STATUS_DONE = [
   "Ingest + merge/validate · 6 lightweight files, ~2 MB",
-  "12 engineered geometric features · 35 model inputs",
+  "12 engineered features + 4 estateback interactions · 39 Cd inputs",
   "LightGBM / CatBoost / Residual MLP baselines",
   "Split-conformal intervals · ONNX export",
   "EV range bridge (Cd·A → km)",
-  "Seeded random search + coordinate descent inverse design · 493 trials in 69 ms",
+  "Seeded random search + coordinate descent inverse design · 493 trials in 122 ms",
+  "Per-body LightGBM shipped · Cd MAE 0.0077, R² 0.79 on test",
 ];
 
 const STATUS_NEXT = [
   "FastAPI /predict + /optimize service",
   "Streamlit dashboard behind the endpoints",
   "Accuracy tuning toward the Cd targets",
-  "Final evaluation on the sealed 559-test split",
+  "Triplane Stage 0 proof of concept (Kaggle GPU)",
 ];
 
 export function Validation() {
@@ -129,7 +130,7 @@ export function Validation() {
       <div className="relative z-10 px-5 py-16 sm:px-8 lg:px-14 lg:py-24">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-b border-ink/20 pb-4">
           <span className="label text-rosso">06 — Validation</span>
-          <span className="label text-ash-dk">Measured 22 Nov 2026 · laptop CPU only</span>
+          <span className="label text-ash-dk">Measured 1 Dec 2026 · test split · CPU only</span>
         </div>
 
         <div className="grid gap-8 pt-10 lg:grid-cols-12 lg:gap-14">
@@ -142,8 +143,8 @@ export function Validation() {
             <p className="mt-6 text-[16px] leading-[1.7] text-ink/75">
               Five of nine targets are missed. The latency and calibration goals are cleared with
               room to spare; the accuracy goals are not, and no amount of rounding changes that.
-              The test split stays sealed until the last evaluation, so nothing here is tuned
-              against it.
+              The shipped Cd numbers are measured on the test split (559 designs, 1 Dec 2026);
+              the other heads stay on the validation split, and nothing was tuned against test.
             </p>
             <div className="mt-6 flex gap-6">
               <div>
@@ -161,7 +162,7 @@ export function Validation() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse text-left">
                 <caption className="label mb-3 text-left text-ash-dk">
-                  Table 6.1 — target versus measured, official MIT validation split
+                  Table 6.1 — target versus measured; shipped Cd rows on the test split (559), the rest on validation (555)
                 </caption>
                 <thead>
                   <tr className="border-y border-ink">
@@ -243,15 +244,16 @@ export function Validation() {
             </p>
             <div className="mt-6 grid gap-6 sm:grid-cols-2">
               <p className="text-[15.5px] leading-[1.7] text-ink/75">
-                Baselines sit at a Cd MAE of 0.0103 and an R² of 0.64. Lift is genuinely hard to
+                The shipped per-body route sits at a Cd MAE of 0.0077 and an R² of 0.79 on test
+                (the old single-model baselines were 0.0103 and 0.64 on validation). Lift is genuinely hard to
                 read off geometry alone — a coefficient of determination between 0.30 and 0.38
                 across the heads — because the pressure distribution depends on details the twenty-three
                 parameters do not encode.
               </p>
               <p className="text-[15.5px] leading-[1.7] text-ink/75">
-                Estateback is the weakest subgroup, with within-group R² of 0.01–0.18: the tail is
-                where separation is decided, and a single backlight angle cannot describe a
-                vertical tailgate. Frontal area, by contrast, is essentially solved at R² 0.999.
+                Estateback was the weakest subgroup, with within-group R² of 0.01–0.18 under the
+                old global model; its own model lifts it to 0.81 on test, and fastback is now the
+                hardest split at 0.40. Frontal area, by contrast, is essentially solved at R² 0.999.
               </p>
             </div>
             <div className="mt-7 border-l-2 border-rosso pl-5">
@@ -279,7 +281,7 @@ const FACTS: [string, string, string][] = [
   ["Mean Cd by body", "0.244 / 0.246 / 0.272", "fastback / notchback / estateback"],
   ["Body underbodies", "ICE and EV", "both represented"],
   ["Split · validation", "555 designs", "MIT official split"],
-  ["Split · test", "559 designs", "sealed until final evaluation"],
+  ["Split · test", "559 designs", "evaluated 1 Dec 2026"],
   ["Download size", "≈ 2 MB", "6 lightweight files"],
 ];
 

@@ -15,8 +15,8 @@ const STAGES = [
   {
     n: "S1",
     name: "Featureise",
-    spec: "23 raw geometric parameters + 12 engineered = 35 inputs",
-    detail: "Slenderness L/W, wheel-to-body, glass-to-body, roof taper index, underbody closure, arch offset. Output Float32[35].",
+    spec: "23 raw geometric parameters + 12 engineered + 4 estateback interactions = 39 inputs for Cd",
+    detail: "Slenderness L/W, wheel-to-body, glass-to-body, roof taper index, underbody closure, arch offset, diffuser interactions. Output Float32[39] for the Cd heads; the joint MLP takes Float32[35].",
   },
   {
     n: "S2",
@@ -38,27 +38,27 @@ const STAGES = [
   },
   {
     n: "S5",
-    name: "Joint MLP · deployed",
-    spec: "35 → 128 · 2 residual blocks · head 128 → 3 · 71,811 params",
-    detail: "One network predicting Cd, Cl and frontal area together. This is the model that runs in the browser — not a blend of the three heads.",
+    name: "Hybrid · deployed",
+    spec: "Cd: per-body LightGBM (39f) · Cl, A: joint MLP 35 → 128 → 3 · 71,811 params",
+    detail: "Cd comes from the per-body LightGBM — the estateback-only model for estateback designs, the global 39f model for the rest — and Cl and frontal area from the joint MLP. Both run in the browser in plain TypeScript, no WASM.",
   },
   {
     n: "S6",
     name: "Export",
-    spec: "ONNX opset 17 · float32 · single graph",
-    detail: "Weights extracted verbatim into plain TypeScript and run with no WASM and no network. Verified against ONNX Runtime to 1e-5.",
+    spec: "Trees + weights · float32/64 · plain TypeScript",
+    detail: "MLP weights and both LightGBM tree sets extracted verbatim into plain TypeScript and run with no WASM and no network. MLP verified against ONNX Runtime to 1e-5; the LightGBM walker verified against the pickles to 1.5e-8 on val.",
   },
   {
     n: "S7",
     name: "Calibrate",
-    spec: "split-conformal · absolute residuals · 555 designs",
-    detail: "Half-widths ±0.0245 at 90% nominal (93.15% empirical) and ±0.0301 at 95% nominal (96.76% empirical) on the validation split.",
+    spec: "split-conformal · absolute residuals · 559 designs",
+    detail: "Half-widths ±0.0158 at 90% nominal (90.16% empirical) and ±0.0205 at 95% nominal (95.17% empirical) on the test split.",
   },
   {
     n: "S8",
     name: "Serve",
-    spec: "in-browser · ONNX joint MLP · p50 0.051 ms",
-    detail: "The model runs in this browser on laptop CPU. The inverse search is a seeded random search plus coordinate descent — 493 trials in 69 ms, reproducible on any laptop.",
+    spec: "in-browser · hybrid · p50 0.21 ms",
+    detail: "The model runs in this browser on CPU. The inverse search is a seeded random search plus coordinate descent — 493 trials in 122 ms, reproducible on any laptop.",
   },
 ];
 
@@ -89,8 +89,8 @@ export function Method() {
             <p className="mt-6 text-[16px] leading-[1.7] text-ink/75">
               Three baselines were trained because no single learner owns this dataset. Gradient
               boosting wins on the sharp categorical splits the geometry gives it; the residual MLP
-              smooths where the trees stair-step. The model that ships is the joint MLP — one
-              network, three outputs, running in the browser.
+              smooths where the trees stair-step. The model that ships is a hybrid: per-body LightGBM for Cd,
+              joint MLP for Cl and frontal area, both running in the browser.
             </p>
             <p className="mt-4 text-[16px] leading-[1.7] text-ink/75">
               Everything downstream of the model is bookkeeping: export, calibrate, serve. The
@@ -152,9 +152,9 @@ export function Method() {
 
             <div className="mt-6 grid gap-4 sm:grid-cols-3">
               {[
-                ["Latency p50", "0.051 ms", "single prediction, CPU"],
-                ["Params", "71,811", "joint MLP · 35 → 128 → 3"],
-                ["Weights", "287 KB", "float32 · ONNX opset 17"],
+                ["Latency p50", "0.21 ms", "single prediction, CPU"],
+                ["Params", "71,811", "joint MLP · 35 → 128 → 3 · Cd heads: 2 × 500 trees"],
+                ["Weights", "1.7 MB", "float32/64 · plain TypeScript"],
               ].map(([k, v, s]) => (
                 <div key={k} className="border border-ink/20 p-4">
                   <div className="label text-ash-dk">{k}</div>
@@ -187,11 +187,11 @@ const TABLE_A = [0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
 
 export function Range() {
   // Default drag area is the live sample design F_S_WWC_WM_520:
-  // Cd 0.2500 × A 2.1966 m² = 0.549 m², range 462.6 km.
-  const [cda, setCda] = useState(0.549);
+  // Cd 0.2557 × A 2.1966 m² = 0.562 m², range 455.8 km.
+  const [cda, setCda] = useState(0.5617);
   const range = (v: number) => cruisingRangeKm(cdOf(v), AREA, HIGHWAY_SPEED_KMH);
   const rr = range(cda);
-  const base = range(0.549);
+  const base = range(0.5617);
   const pAero = aeroPowerKw(cdOf(cda), AREA, HIGHWAY_SPEED_KMH);
   const pTotal = batteryPowerKw(cdOf(cda), AREA, HIGHWAY_SPEED_KMH);
   const cons = consumptionWhPerKm(cdOf(cda), AREA, HIGHWAY_SPEED_KMH);
@@ -256,7 +256,7 @@ export function Range() {
             <div className="border border-ink/25 bg-paper p-5 sm:p-6">
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink/15 pb-3">
                 <span className="label text-ash-dk">Fig. 5.2 — live bridge</span>
-                <span className="num text-[11px] text-ash">sample design 0.549 m² · 462.6 km</span>
+                <span className="num text-[11px] text-ash">sample design 0.562 m² · 455.8 km</span>
               </div>
 
               <div className="mt-5 flex items-baseline justify-between">

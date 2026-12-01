@@ -3,10 +3,10 @@ import { SECTIONS } from "./Chrome";
 import HeroCanvas from "./HeroCanvas";
 
 const HERO_STATS = [
-  { v: "0.051", u: "ms", k: "single inference · ONNX, laptop CPU" },
+  { v: "0.21", u: "ms", k: "single inference · hybrid, CPU" },
   { v: "4,051", u: "designs", k: "joined params + Cd + Cl + area + split" },
-  { v: "96.76", u: "%", k: "conformal coverage at 95% nominal" },
-  { v: "69", u: "ms", k: "inverse design · 493 trials · seeded search" },
+  { v: "95.17", u: "%", k: "conformal coverage at 95% nominal" },
+  { v: "122", u: "ms", k: "inverse design · 493 trials · seeded search" },
 ];
 
 export function Hero() {
@@ -42,7 +42,7 @@ export function Hero() {
             <h1 className="display text-[clamp(2.6rem,7.4vw,6.6rem)]">
               <span className="block">Drag,</span>
               <span className="block">predicted in</span>
-              <span className="block text-rosso">0.051 ms</span>
+              <span className="block text-rosso">0.21 ms</span>
             </h1>
 
             <div className="mt-7 max-w-2xl border-l-2 border-rosso pl-5">
@@ -53,8 +53,8 @@ export function Hero() {
                 <span className="text-laser">what shape gives the lowest drag under my constraints?</span>
               </p>
               <p className="mt-3 font-mono text-[12px] leading-relaxed text-paper/65">
-                LightGBM · CatBoost · PyTorch residual MLP — baselines, exported to ONNX, run on CPU
-                with split-conformal error bars.
+                Per-body LightGBM for Cd · PyTorch residual MLP for Cl and area — baselines,
+                run in the browser on CPU with split-conformal error bars.
               </p>
             </div>
 
@@ -87,11 +87,11 @@ export function Hero() {
               </div>
               <dl className="mt-4 space-y-3">
                 {[
-                  ["Model", "ONNX joint MLP"],
+                  ["Model", "Per-body LightGBM + joint MLP"],
                   ["Runtime", "in-browser · CPU"],
-                  ["Latency p50", "0.051 ms"],
-                  ["Calibration", "555 designs"],
-                  ["Test split", "sealed"],
+                  ["Latency p50", "0.21 ms"],
+                  ["Calibration", "559 designs"],
+                  ["Test split", "evaluated 1 Dec 2026"],
                 ].map(([k, v]) => (
                   <div key={k} className="flex items-baseline justify-between gap-3">
                     <dt className="label text-paper/62">{k}</dt>
@@ -139,10 +139,10 @@ export function Hero() {
 }
 
 const LEDGER = [
-  ["Wall clock, one design", "6 – 14 h", "0.051 ms"],
+  ["Wall clock, one design", "6 – 14 h", "0.21 ms"],
   ["Mesh per run", "40 – 120 M cells", "none"],
   ["Hardware", "128-core cluster", "laptop CPU"],
-  ["Designs per working week", "3 – 5", "19,607 / s"],
+  ["Designs per working week", "3 – 5", "4,762 / s"],
   ["Cost of a second iteration", "another night", "free"],
   ["Uncertainty on the answer", "not reported", "90 / 95 % interval"],
 ];
@@ -226,7 +226,7 @@ export function Bottleneck() {
                 <div>
                   <div className="mb-1.5 flex justify-between font-mono text-[11px]">
                     <span className="text-rosso">AeroSurrogate</span>
-                    <span className="num text-rosso">0.051 ms</span>
+                    <span className="num text-rosso">0.21 ms</span>
                   </div>
                   <div className="h-3 w-full bg-ink/10">
                     <div className="h-full bg-rosso" style={{ width: "0.06%" }} />
@@ -234,7 +234,7 @@ export function Bottleneck() {
                 </div>
               </div>
               <p className="label mt-4 leading-relaxed text-ash">
-                Ratio ≈ 4.2 × 10⁸ — the surrogate answers roughly four hundred million times
+                Ratio ≈ 1.0 × 10⁸ — the surrogate answers roughly a hundred million times
                 faster than the queue it was trained on.
               </p>
             </div>

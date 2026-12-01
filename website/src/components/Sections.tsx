@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { heroImg, smokeImg, fleetImg, shadovaneImg, logoImg, gapCfdImg, triplaneVoxelImg } from "@/assets/images";
-import { useCountUp, useInView } from "@/lib/hooks";
+import { useEffect, useRef, useState } from "react";
+import { heroImg, smokeImg, logoImg } from "@/assets/images";
+import { useCountUp, useInView, usePrefersReducedMotion } from "@/lib/hooks";
 
 export const SECTIONS = [
   { id: "top", n: "01", short: "Top" },
@@ -66,7 +66,7 @@ export function Masthead() {
           className="label flex items-center gap-2 border border-ink/25 px-2.5 py-1.5 text-ink transition-colors hover:border-rosso hover:text-rosso focus:outline-none focus-visible:border-rosso"
         >
           <span className="inline-block h-1.5 w-1.5 bg-rosso" />
-          R² 0.64 → 0.95
+          R² 0.79 → 0.95
         </a>
       </div>
     </header>
@@ -121,7 +121,7 @@ export function Rail({ active }: { active: string }) {
           className="label text-ash"
           style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
         >
-          Live · R² 0.64
+          Live · R² 0.79
         </span>
       </div>
     </aside>
@@ -153,15 +153,165 @@ function Num({
 }
 
 export function Hero() {
+  const reduced = usePrefersReducedMotion();
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const smokeRef = useRef<HTMLCanvasElement | null>(null);
+  const [inView, setInView] = useState(true);
+
+  // Pause the smoke animation when the hero scrolls out of view.
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => setInView(entries[0]?.isIntersecting ?? false),
+      { threshold: 0.02 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // Lightweight 2D motion: thin white smoke streamlines drifting left to
+  // right, plus fast light streaks sweeping past like the road at speed.
+  // Plain canvas, no WebGL, no Three.js, no video. Paused for reduced
+  // motion and when the hero is off-screen.
+  useEffect(() => {
+    const canvas = smokeRef.current;
+    if (!canvas || reduced || !inView) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    let raf = 0;
+    let w = 0;
+    let h = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      w = parent.clientWidth;
+      h = parent.clientHeight;
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
+
+    type Line = {
+      baseY: number;
+      amp: number;
+      len: number;
+      phase: number;
+      speed: number;
+      width: number;
+      alpha: number;
+    };
+    const lines: Line[] = Array.from({ length: 16 }, (_, i) => ({
+      baseY: (i + 0.5) / 16 + (Math.random() - 0.5) * 0.04,
+      amp: 14 + Math.random() * 26,
+      len: 180 + Math.random() * 260,
+      phase: Math.random() * Math.PI * 2,
+      speed: 24 + Math.random() * 30,
+      width: 0.8 + Math.random() * 1.1,
+      alpha: 0.1 + Math.random() * 0.16,
+    }));
+
+    // Speed streaks: thin bright lines that sweep left to right fast and
+    // fade, like lights streaking past a fast car. Kept to the middle and
+    // lower bands so the headline stays clear, mostly white with an
+    // occasional rosso streak.
+    type Streak = {
+      y: number;
+      x: number;
+      len: number;
+      speed: number;
+      width: number;
+      alpha: number;
+      color: string;
+    };
+    let streaks: Streak[] = [];
+    let lastSpawn = 0;
+    const spawnStreak = () => {
+      streaks.push({
+        y: 0.45 + Math.random() * 0.45,
+        x: -220 - Math.random() * 320,
+        len: 120 + Math.random() * 220,
+        speed: 650 + Math.random() * 850,
+        width: 1 + Math.random() * 1.2,
+        alpha: 0.12 + Math.random() * 0.22,
+        color: Math.random() < 0.25 ? "242,96,63" : "255,255,255",
+      });
+    };
+
+    const t0 = performance.now();
+    let lastNow = t0;
+    const draw = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
+      const t = (now - t0) / 1000;
+      ctx.clearRect(0, 0, w, h);
+      for (const L of lines) {
+        const y0 = L.baseY * h;
+        const grad = ctx.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0, "rgba(255,255,255,0)");
+        grad.addColorStop(0.25, `rgba(255,255,255,${L.alpha})`);
+        grad.addColorStop(0.75, `rgba(255,255,255,${L.alpha})`);
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = L.width;
+        ctx.beginPath();
+        for (let x = -40; x <= w + 40; x += 18) {
+          const y =
+            y0 +
+            Math.sin(((x - t * L.speed) / L.len) * Math.PI * 2 + L.phase) * L.amp;
+          if (x === -40) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      if (now - lastSpawn > 180 + Math.random() * 280 && streaks.length < 9) {
+        spawnStreak();
+        lastSpawn = now;
+      }
+      streaks = streaks.filter((s) => s.x - s.len < w + 60);
+      for (const s of streaks) {
+        s.x += s.speed * dt;
+        const y = s.y * h;
+        const grad = ctx.createLinearGradient(s.x - s.len, 0, s.x, 0);
+        grad.addColorStop(0, `rgba(${s.color},0)`);
+        grad.addColorStop(0.7, `rgba(${s.color},${(s.alpha * 0.6).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${s.color},${s.alpha.toFixed(3)})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = s.width;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(s.x - s.len, y);
+        ctx.lineTo(s.x, y);
+        ctx.stroke();
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [inView, reduced]);
+
   return (
     <section
+      ref={sectionRef}
       id="top"
       className="relative flex min-h-[94vh] scroll-mt-12 flex-col overflow-hidden bg-tunnel"
     >
       <img
         src={heroImg}
         alt="A sports coupe in a wind tunnel test section with smoke ribbons flowing over the bodywork"
-        className="absolute inset-0 h-full w-full object-cover object-[72%_58%]"
+        className="hero-kenburns absolute inset-0 h-full w-full object-cover object-[72%_58%]"
+      />
+      <canvas
+        ref={smokeRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full"
       />
       <div className="absolute inset-0 bg-[linear-gradient(102deg,rgba(12,13,16,0.95)_0%,rgba(12,13,16,0.82)_34%,rgba(12,13,16,0.3)_64%,rgba(12,13,16,0.6)_100%)]" />
       <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-tunnel via-tunnel/80 to-transparent" />
@@ -178,13 +328,13 @@ export function Hero() {
             <br />
             predicted
             <br />
-            in <span className="text-rosso-light">0.051 ms</span>
+            in <span className="text-rosso-light">0.21 ms</span>
           </h1>
           <p className="mt-7 max-w-xl text-[15px] leading-relaxed text-bone/75 sm:text-[17px]">
             Normally you run CFD to find a car's drag — hours for one design.
             AeroSurrogate is a neural shortcut: give it the shape of a car and it
             returns drag, lift, frontal area and EV highway range in{" "}
-            <em className="not-italic text-bone">0.051 ms on a laptop CPU</em>, trained on
+            <em className="not-italic text-bone">0.21 ms on CPU</em>, trained on
             4,051 DrivAerNet++ designs.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
@@ -211,11 +361,11 @@ export function Hero() {
               s: "train 2,937 · val 555 · test 559",
             },
             {
-              v: <Num value={0.051} decimals={3} suffix=" ms" />,
+              v: <Num value={0.21} decimals={2} suffix=" ms" />,
               l: "Inference",
-              s: "joint MLP · laptop CPU",
+              s: "hybrid · CPU",
             },
-            { v: <Num value={0.64} decimals={2} />, l: "Live R²", s: "Cd · deployed" },
+            { v: <Num value={0.79} decimals={2} />, l: "Live R²", s: "Cd · deployed" },
             { v: <Num value={4} />, l: "Outputs", s: "Cd · Cl · A · range" },
           ].map((s, i) => (
             <div key={i} className="bg-tunnel/85 px-4 py-5 backdrop-blur-[2px]">
@@ -291,15 +441,15 @@ export function Gap() {
             </p>
             <p className="mt-5 max-w-2xl text-[15px] leading-[1.7] text-ink/65">
               AeroSurrogate collapses that solve into a forward pass: 71,811
-              parameters, 35 inputs — 23 geometry deltas plus 12 engineered
-              features — and four outputs, answered in 0.051 ms.
+              parameters, 39 inputs for Cd — 23 geometry deltas plus 12 engineered
+              features plus 4 estateback interactions — and four outputs, answered in 0.21 ms.
             </p>
 
             {/* log-scale figure */}
             <figure className="mt-10 border-t border-ink/25 pt-6">
               <figcaption className="label mb-6 flex flex-wrap justify-between gap-2 text-ash">
                 <span>Fig. 02 — time to one answer, log scale</span>
-                <span className="text-rosso">×424 million</span>
+                <span className="text-rosso">×103 million</span>
               </figcaption>
 
               <div className="space-y-5">
@@ -319,12 +469,12 @@ export function Gap() {
                 <div>
                   <div className="mb-1.5 flex items-baseline justify-between">
                     <span className="label text-rosso">AeroSurrogate</span>
-                    <span className="num text-[13px] font-medium text-rosso">0.051 ms</span>
+                    <span className="num text-[13px] font-medium text-rosso">0.21 ms</span>
                   </div>
                   <div className="h-6 w-full bg-ink/10">
                     <div
                       className="h-full bg-rosso transition-[width] duration-1000 delay-200 ease-out"
-                      style={{ width: seen ? `${pos(0.000051)}%` : "0%" }}
+                      style={{ width: seen ? `${pos(0.00021)}%` : "0%" }}
                     />
                   </div>
                 </div>
@@ -353,19 +503,6 @@ export function Gap() {
             </figure>
           </div>
         </div>
-
-        {/* CFD figure */}
-        <figure className="mt-16 border-t border-ink/25 pt-6">
-          <figcaption className="label mb-6 flex flex-wrap justify-between gap-2 text-ash">
-            <span>Fig. 02a — CFD in a wind tunnel, hours per design</span>
-            <span className="text-rosso">One solve · 6 h</span>
-          </figcaption>
-          <img
-            src={gapCfdImg}
-            alt="A dark sports car in a wind tunnel with glowing orange CFD streamlines flowing over the body"
-            className="h-auto w-full object-cover"
-          />
-        </figure>
 
         {/* dataset */}
         <div className="mt-16 border-t border-ink/25 pt-8">
@@ -425,22 +562,22 @@ export function Gap() {
 type Row = { metric: string; value: string; target: string; status: "met" | "miss" | "" };
 
 const RESULTS: Row[] = [
-  { metric: "C_d MAE · LightGBM", value: "0.0103", target: "< 0.005", status: "miss" },
-  { metric: "C_d R² · LightGBM", value: "0.64", target: "> 0.96", status: "miss" },
+  { metric: "C_d MAE · per-body LightGBM (shipped)", value: "0.0077", target: "< 0.005", status: "miss" },
+  { metric: "C_d R² · per-body LightGBM (shipped)", value: "0.79", target: "> 0.96", status: "miss" },
   { metric: "C_d MAE · CatBoost", value: "0.0110", target: "< 0.005", status: "miss" },
   { metric: "C_d MAE · Residual MLP", value: "0.0126", target: "< 0.005", status: "miss" },
   { metric: "C_l R² · best baseline", value: "0.38", target: "—", status: "" },
   { metric: "Frontal area R²", value: "0.999", target: "—", status: "" },
-  { metric: "Inference · joint MLP", value: "0.051 ms", target: "< 2 ms", status: "met" },
+  { metric: "Inference · hybrid", value: "0.21 ms", target: "< 2 ms", status: "met" },
   {
     metric: "Conformal coverage 90%",
-    value: "93.15% · ±0.0245",
+    value: "90.16% · ±0.0158",
     target: "90%",
     status: "",
   },
   {
     metric: "Conformal coverage 95%",
-    value: "96.76% · ±0.0301",
+    value: "95.17% · ±0.0205",
     target: "95%",
     status: "",
   },
@@ -472,12 +609,12 @@ export function ModelCard() {
           <div ref={ref} className={`reveal ${seen ? "is-in" : ""}`}>
             <p className="label text-ash">Live R² · C_d</p>
             <p className="num mt-2 text-[clamp(4.5rem,11vw,8.5rem)] font-medium leading-[0.82] tracking-tighter text-rosso">
-              {seen ? "0.64" : "0.00"}
+              {seen ? "0.79" : "0.00"}
             </p>
             <div className="mt-6 h-3 w-full bg-ink/10">
               <div
                 className="h-full bg-rosso transition-[width] duration-[1200ms] ease-out"
-                style={{ width: seen ? "64%" : "0%" }}
+                style={{ width: seen ? "79%" : "0%" }}
               />
             </div>
             <div className="label mt-2 flex justify-between text-ash">
@@ -488,8 +625,8 @@ export function ModelCard() {
 
             <dl className="mt-7 border-t border-ink/25">
               {[
-                ["Live deployed", "0.64", "text-rosso"],
-                ["Measured per-body", "0.81", "text-ink"],
+                ["Live deployed", "0.79", "text-rosso"],
+                ["Test per-body", "0.79", "text-ink"],
                 ["Next-phase target", "0.95", "text-ash"],
               ].map(([k, v, c]) => (
                 <div
@@ -502,7 +639,7 @@ export function ModelCard() {
               ))}
             </dl>
             <p className="label mt-2 leading-[1.7] text-rosso">
-              0.81 is measured per body but not deployed
+              Per-body route shipped 1 Dec 2026 — test MAE 0.0077, R² 0.79
             </p>
 
             <p className="mt-6 text-[15px] leading-relaxed text-ink/70">
@@ -560,28 +697,15 @@ export function ModelCard() {
             <div className="mt-6 border border-ink/25 p-4">
               <p className="label text-rosso">Architecture</p>
               <p className="mt-2 text-[15px] leading-relaxed tracking-tight">
-                Joint MLP · <span className="num">71,811</span> parameters ·{" "}
-                <span className="num">35</span> inputs (23 geometry deltas + 12 engineered
-                features) · <span className="num">4</span> outputs ·{" "}
-                <span className="num">0.051 ms</span> per prediction.
+                Hybrid · per-body LightGBM Cd + joint MLP Cl/A · <span className="num">71,811</span> MLP parameters ·{" "}
+                <span className="num">39</span> Cd inputs (23 geometry deltas + 12 engineered
+                features + 4 estateback interactions) · <span className="num">4</span> outputs ·{" "}
+                <span className="num">0.21 ms</span> per prediction.
               </p>
             </div>
           </div>
         </div>
 
-        <figure className="mt-14">
-          <img
-            src={fleetImg}
-            alt="Overhead grid of unpainted scale car models on bone paper"
-            className="h-[34vh] min-h-[220px] w-full object-cover sm:h-[46vh]"
-          />
-          <figcaption className="label mt-3 flex flex-wrap justify-between gap-3 border-t border-ink/25 pt-3 text-ash">
-            <span>
-              Fig. 04 — design space coverage: fastback, notchback, estateback
-            </span>
-            <span className="text-rosso">4,051 geometries trained on</span>
-          </figcaption>
-        </figure>
       </div>
     </section>
   );
@@ -593,8 +717,8 @@ const PHASES = [
   {
     n: "Phase 01",
     title: "Baseline",
-    body: "Tabular and point-cloud baselines over 4,051 DrivAerNet++ designs. Live deployed C_d R² is 0.64. A per-body R² of 0.81 was measured but is not deployed.",
-    meta: "Live · R² 0.64",
+    body: "Tabular and point-cloud baselines over 4,051 DrivAerNet++ designs. The per-body LightGBM route is deployed: live C_d R² is 0.79 on the test split (MAE 0.0077).",
+    meta: "Live · R² 0.79",
     state: "done",
   },
   {
@@ -621,12 +745,12 @@ export function Roadmap() {
           <div>
             <p className="label text-rosso">06 — Roadmap</p>
             <h2 className="display mt-3 text-[clamp(1.8rem,4.4vw,3.9rem)]">
-              From 0.64 to 0.95
+              From 0.79 to 0.95
             </h2>
           </div>
           <p className="label max-w-[19rem] leading-[1.9] text-ash">
-            <span className="text-ink">0.64</span> live ·{" "}
-            <span className="text-ink">0.81</span> measured per body, not deployed ·{" "}
+            <span className="text-ink">0.79</span> live ·{" "}
+            <span className="text-ink">0.79</span> shipped per body (test) ·{" "}
             <span className="text-rosso">0.95</span> target
           </p>
         </div>
@@ -686,22 +810,9 @@ export function Roadmap() {
           })}
         </ol>
 
-        <figure className="mt-10 border-t border-ink/25 pt-6">
-          <figcaption className="label mb-6 flex flex-wrap justify-between gap-2 text-ash">
-            <span>Fig. 05 — triplane voxel grids: side, plan, front</span>
-            <span className="text-rosso">Three views, one feature volume</span>
-          </figcaption>
-          <img
-            src={triplaneVoxelImg}
-            alt="A car shown as three orthogonal voxel grids, side, top and front, in white and red cubes on a dark background"
-            className="h-auto w-full object-cover"
-          />
-        </figure>
-
         <p className="label mt-6 leading-[1.9] text-ash">
-          Optimiser reference — C_d 0.1975 · +62.5 km range. That optimum sits below the
-          training C_d range of 0.200 – 0.320, so it is an extrapolation, not a measured
-          design.
+          Optimiser reference — C_d 0.2207 · +20.1 km range. That optimum sits inside the
+          training C_d range of 0.200 – 0.320.
         </p>
       </div>
     </section>
@@ -716,12 +827,6 @@ export function Shadovane() {
       id="shadovane"
       className="relative scroll-mt-16 overflow-hidden bg-tunnel text-bone"
     >
-      <img
-        src={shadovaneImg}
-        alt="A solid red sports car with translucent ghosted car shapes morphing around it"
-        className="absolute inset-0 h-full w-full object-cover object-[60%_65%] opacity-70"
-      />
-      <div className="absolute inset-0 bg-[linear-gradient(95deg,rgba(12,13,16,0.96)_0%,rgba(12,13,16,0.8)_45%,rgba(12,13,16,0.35)_100%)]" />
       <div className="relative mx-auto max-w-[1440px] px-5 py-24 sm:px-8 lg:px-14">
         <div className="max-w-3xl">
           <p className="label text-rosso-light">07 — What it becomes</p>

@@ -115,10 +115,47 @@ export function engineeredFeatures(g: Record<string, number>): number[] {
   ];
 }
 
+export const ESTATEBACK_FEATURE_NAMES: string[] = [
+  'diffusor_angle_x_rear_window_length',
+  'diffusor_angle_squared',
+  'rear_window_length_x_roof_height',
+  'diffusor_angle_x_trunklid_angle',
+];
+
+export function getEstatebackFeatureColumns(): string[] {
+  return [...getFeatureColumns(), ...ESTATEBACK_FEATURE_NAMES];
+}
+
+/**
+ * The 4 estateback interaction features from add_estateback_features() in
+ * build_features.py. The blunt estateback tail separates differently, so its
+ * Cd drivers are interactions, not main effects: diffuser angle leads
+ * (r = +0.51), then rear-window length. Note the data spells the column
+ * `b_diffusor_angle`.
+ */
+export function estatebackFeatures(g: Record<string, number>): number[] {
+  const diffusor = g.b_diffusor_angle;
+  return [
+    diffusor * g.d_rear_window_length,
+    diffusor * diffusor,
+    g.d_rear_window_length * g.a_car_roof_height,
+    diffusor * g.b_trunklid_angle,
+  ];
+}
+
 /** Build the 35-number model input vector in get_feature_columns() order. */
 export function buildFeatureVector(g: Record<string, number>): number[] {
   const raw = RAW_GEOMETRY_COLUMNS.map((c) => g[c]);
   return [...raw, ...engineeredFeatures(g)];
+}
+
+/**
+ * Build the 39-number Cd input vector in get_estateback_feature_columns()
+ * order: the 35 base features plus the 4 estateback interactions. This is
+ * what the per-body LightGBM heads take.
+ */
+export function buildFeatureVector39(g: Record<string, number>): number[] {
+  return [...buildFeatureVector(g), ...estatebackFeatures(g)];
 }
 
 /** Clamp a value into the range the model was trained on (dataset min/max). */

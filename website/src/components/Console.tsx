@@ -136,9 +136,9 @@ export function Console() {
   const rafRef = useRef(0);
   const reduced = usePrefersReducedMotion();
 
-  // Live prediction from the in-browser ONNX joint MLP: the 6 sliders set
+  // Live prediction from the in-browser hybrid model: the 6 sliders set
   // their parameters, the other 17 stay pinned to sample design
-  // F_S_WWC_WM_520. At the defaults this is exactly Cd 0.2500 / Cl 0.0365 /
+  // F_S_WWC_WM_520. At the defaults this is exactly Cd 0.2557 / Cl 0.0365 /
   // frontal area 2.1966 m².
   const base = useMemo(() => predictAero(DEFAULT_DESIGN_PARAMS), []);
   const pred = useMemo(() => predictAero(params), [params]);
@@ -181,7 +181,7 @@ export function Console() {
   const run = () => {
     cancelAnimationFrame(rafRef.current);
     // Real inverse design: seeded random search + coordinate descent over
-    // all 23 parameters, judged by the ONNX joint MLP. Deterministic: the
+    // all 23 parameters, judged by the hybrid model. Deterministic: the
     // same start always returns the same optimum.
     const result = runInverseOptimization(designParamsToGeometry(params));
     setOptResult(result);
@@ -230,7 +230,7 @@ export function Console() {
       <div className="relative z-10 px-5 py-16 sm:px-8 lg:px-14 lg:py-24">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-b border-paper/25 pb-4">
           <span className="label text-rosso">03 — Console</span>
-          <span className="label text-paper/65">Live surrogate · ONNX joint MLP</span>
+          <span className="label text-paper/65">Live surrogate · per-body LightGBM + joint MLP</span>
           <span className="label ml-auto text-laser">
             {phase === "running"
               ? "optimising…"
@@ -379,7 +379,7 @@ export function Console() {
                 },
                 {
                   k: "Latency",
-                  v: "0.051",
+                  v: "0.21",
                   unit: "ms",
                   sub: "single prediction · CPU",
                   accent: false,
@@ -434,7 +434,7 @@ export function Console() {
                 );
               })()}
               <p className="label mt-3 leading-relaxed text-paper/58">
-                Calibrated on MIT's official 555-design validation split. Coverage measured at{" "}
+                Half-widths from the 559-design test-split residuals. Coverage measured at{" "}
                 {CONFORMAL_COVERAGE_90.toFixed(2)}% against a 90% nominal and{" "}
                 {CONFORMAL_COVERAGE_95.toFixed(2)}% against a 95% nominal. Half-widths ±
                 {CONFORMAL_HALF_WIDTH_90.toFixed(4)} and ±
@@ -448,7 +448,7 @@ export function Console() {
         <div className="mt-10 border border-paper/20 p-4 sm:p-6 lg:mt-14">
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-paper/15 pb-3">
             <span className="label text-paper/65">Fig. 3.2 — live sensitivity, |dCd/dp| × span</span>
-            <span className="label text-paper/58">recomputed from the ONNX model on every move</span>
+            <span className="label text-paper/58">recomputed from the hybrid model on every move</span>
           </div>
 
           <div className="mt-4 space-y-[3px]">
@@ -512,15 +512,15 @@ export function Console() {
                 <div className="mt-3 h-2 w-full bg-ink/10">
                   <div
                     className="h-full bg-rosso transition-[width] duration-700 ease-out"
-                    style={{ width: `${Math.round((0.64 / 0.95) * 100)}%` }}
+                    style={{ width: `${Math.round((0.79 / 0.95) * 100)}%` }}
                   />
                 </div>
                 <div className="label mt-2 flex justify-between text-ash">
-                  <span>0.64 live</span>
+                  <span>0.79 live</span>
                   <span>1.00</span>
                 </div>
                 <p className="label mt-3 leading-[1.7] text-ash">
-                  Per-body route measured 0.81 on val — not deployed.
+                  Per-body route shipped 1 Dec 2026 — Cd MAE 0.0077, R² 0.79 on the test split.
                 </p>
               </div>
             </div>
