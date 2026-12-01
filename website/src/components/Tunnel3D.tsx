@@ -137,14 +137,14 @@ export default function Tunnel3D({
 
   return (
     <div
-      className="relative aspect-[16/9] min-h-[320px] w-full overflow-hidden border border-white/10 bg-tunnel sm:aspect-[16/7]"
+      className="relative aspect-[16/9] min-h-[320px] w-full overflow-hidden rounded-lg border border-chamber-line bg-chamber sm:aspect-[16/7]"
     >
       <canvas ref={canvasRef} className="block h-full w-full" aria-label="Real 3D wind tunnel: sports coupe with smoke ribbons flowing over the body. Drag to orbit." />
-      <div className="label pointer-events-none absolute inset-0 text-white/60">
+      <div className="label pointer-events-none absolute inset-0 text-inverse/60">
         <span className="absolute left-3 top-3">V∞ {windSpeedKmh} km/h · 3D · Sports Coupe</span>
         <span className="absolute right-3 top-3 hidden sm:block">Ribbon smoke · live</span>
         <span className="absolute bottom-3 left-3 hidden sm:block">Fig. 02 — test section 04</span>
-        <span className="absolute bottom-3 right-3 text-laser">Live · browser inference</span>
+        <span className="absolute bottom-3 right-3 text-accent-light">Live · browser inference</span>
       </div>
     </div>
   );

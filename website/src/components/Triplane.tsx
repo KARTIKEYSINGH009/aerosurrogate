@@ -115,7 +115,7 @@ export default function Triplane({ params }: { params: DesignParams }) {
             const left = i > 0 ? mask[i - 1][j] : false;
             const right = i < cols - 1 ? mask[i + 1][j] : false;
             const edge = !up || !down || !left || !right;
-            ctx.fillStyle = edge ? "#d9300f" : "rgba(21,22,26,0.84)";
+            ctx.fillStyle = edge ? "#1d4ed8" : "rgba(17,19,24,0.84)";
             ctx.fillRect(
               ox + (gx + i) * cell,
               oy + (gy + j) * cell,
@@ -154,7 +154,7 @@ export default function Triplane({ params }: { params: DesignParams }) {
       paint(frontFlipped, NZ, NY, NX + GAP, NY + GAP + FY);
 
       // ---- frames + axis ticks -------------------------------------------
-      ctx.strokeStyle = "rgba(21,22,26,0.35)";
+      ctx.strokeStyle = "rgba(17,19,24,0.35)";
       ctx.lineWidth = 1;
       const frame = (c: number, r: number, gx: number, gy: number) => {
         ctx.strokeRect(
@@ -169,7 +169,7 @@ export default function Triplane({ params }: { params: DesignParams }) {
       frame(NZ, NY, NX + GAP, NY + GAP + FY);
 
       // ground datum under the front elevation
-      ctx.strokeStyle = "rgba(21,22,26,0.55)";
+      ctx.strokeStyle = "rgba(17,19,24,0.55)";
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(ox + (NX + GAP) * cell, oy + (NY + GAP + FY + NY) * cell + 5);
@@ -192,11 +192,11 @@ export default function Triplane({ params }: { params: DesignParams }) {
   return (
     <div className="w-full">
       <canvas ref={canvasRef} className="block w-full" aria-hidden="true" />
-      <div className="label mt-3 flex flex-wrap gap-x-8 gap-y-1 text-ash">
+      <div className="label mt-3 flex flex-wrap gap-x-8 gap-y-1 text-ink-3">
         <span>XY · side elevation · 56 × 14</span>
         <span>XZ · plan · 56 × 25</span>
         <span>YZ · front · 25 × 14</span>
-        <span className="text-rosso">■ surface voxel</span>
+        <span className="text-accent">■ surface voxel</span>
         <span>■ interior voxel</span>
       </div>
     </div>

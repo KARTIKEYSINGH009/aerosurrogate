@@ -21,7 +21,6 @@ import { cruisingRangeKm, HIGHWAY_SPEED_KMH } from "@/lib/physics";
 import { runInverseOptimization, type OptimizationResult } from "@/lib/optimize";
 import { usePrefersReducedMotion } from "@/lib/hooks";
 import Tunnel3D, { type TunnelMode } from "@/components/Tunnel3D";
-import Triplane from "@/components/Triplane";
 
 /* ------------------------------------------------------------------ */
 /*  Controls                                                           */
@@ -56,19 +55,21 @@ function Dial({
 }) {
   const fmt = (v: number) => (spec.unit === "mm" ? `${Math.round(v)} mm` : `${v.toFixed(2)}°`);
   return (
-    <div className="border-b border-paper/10 pb-3">
+    <div className="border-b border-chamber-line pb-3">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="label min-w-0 text-paper/72">
+        <span className="label min-w-0 text-inverse/70">
           {spec.label}
-          <span className="ml-2 hidden text-paper/45 xl:inline">
+          <span className="ml-2 hidden text-inverse/45 xl:inline">
             {SLIDER_KEY_TO_GEOMETRY[spec.key]}
           </span>
         </span>
-        <span className="num shrink-0 whitespace-nowrap text-[13px] font-medium text-paper">{fmt(value)}</span>
+        <span className="num shrink-0 whitespace-nowrap text-[13px] font-medium text-inverse">
+          {fmt(value)}
+        </span>
       </div>
       <input
         type="range"
-        className="dial mt-1"
+        className="dial dial-dark mt-1"
         min={spec.min}
         max={spec.max}
         step={spec.step}
@@ -77,10 +78,10 @@ function Dial({
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
       <div className="flex items-baseline justify-between gap-2">
-        <span className="label min-w-0 text-[9px] tracking-[0.14em] text-paper/55">
+        <span className="label min-w-0 text-[9px] tracking-[0.14em] text-inverse/55">
           {WHY[SLIDER_KEY_TO_GEOMETRY[spec.key]] ?? ""}
         </span>
-        <span className="num shrink-0 whitespace-nowrap text-[9px] text-paper/55">
+        <span className="num shrink-0 whitespace-nowrap text-[9px] text-inverse/55">
           {spec.min}–{spec.max}
         </span>
       </div>
@@ -103,16 +104,16 @@ function Gauge({
 }) {
   return (
     <div className="px-3 py-3.5 sm:px-4">
-      <div className="label text-paper/62">{k}</div>
+      <div className="label text-inverse/60">{k}</div>
       <div
         className={`num mt-2 flex flex-wrap items-baseline gap-x-1 text-[clamp(1.25rem,2.4vw,1.9rem)] font-medium leading-none ${
-          accent ? "text-rosso" : "text-paper"
+          accent ? "text-accent-light" : "text-inverse"
         }`}
       >
         <span>{v}</span>
-        {unit && <span className="text-[0.5em] text-paper/62">{unit}</span>}
+        {unit && <span className="text-[0.5em] text-inverse/60">{unit}</span>}
       </div>
-      <div className="label mt-2 leading-[1.5] text-paper/58">{sub}</div>
+      <div className="label mt-2 leading-[1.5] text-inverse/55">{sub}</div>
     </div>
   );
 }
@@ -128,8 +129,13 @@ const CONSTRAINTS = [
 const easeInOut = (t: number) =>
   t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
-export function Console() {
-  const [params, setParams] = useState<DesignParams>(DEFAULT_DESIGN_PARAMS);
+export function Console({
+  params,
+  onParamsChange,
+}: {
+  params: DesignParams;
+  onParamsChange: (p: DesignParams) => void;
+}) {
   const [mode, setMode] = useState<TunnelMode>("hero");
   const [phase, setPhase] = useState<"idle" | "running" | "done">("idle");
   const [optResult, setOptResult] = useState<OptimizationResult | null>(null);
@@ -167,7 +173,7 @@ export function Console() {
     setPhase("idle");
     setOptResult(null);
     setMode("design");
-    setParams((prev) => ({ ...prev, [k]: v }));
+    onParamsChange({ ...params, [k]: v });
   };
 
   const reset = () => {
@@ -175,7 +181,7 @@ export function Console() {
     setPhase("idle");
     setOptResult(null);
     setMode("hero");
-    setParams(DEFAULT_DESIGN_PARAMS);
+    onParamsChange(DEFAULT_DESIGN_PARAMS);
   };
 
   const run = () => {
@@ -186,7 +192,7 @@ export function Console() {
     const result = runInverseOptimization(designParamsToGeometry(params));
     setOptResult(result);
     if (reduced) {
-      setParams(OPTIMIZED_DESIGN_PARAMS);
+      onParamsChange(OPTIMIZED_DESIGN_PARAMS);
       setMode("design");
       setPhase("done");
       return;
@@ -213,7 +219,7 @@ export function Console() {
         rampAngle:
           from.rampAngle + (OPTIMIZED_DESIGN_PARAMS.rampAngle - from.rampAngle) * e,
       };
-      setParams(next);
+      onParamsChange(next);
       if (t < 1) rafRef.current = requestAnimationFrame(tick);
       else setPhase("done");
     };
@@ -226,17 +232,32 @@ export function Console() {
   const belowRange = effCd < OPTIMIZER_RESULT.trainingMinCd;
 
   return (
-    <section id="console" className="grain grain-dark relative bg-abyss text-paper">
-      <div className="relative z-10 px-5 py-16 sm:px-8 lg:px-14 lg:py-24">
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-b border-paper/25 pb-4">
-          <span className="label text-rosso">03 — Console</span>
-          <span className="label text-paper/65">Live surrogate · per-body LightGBM + joint MLP</span>
-          <span className="label ml-auto text-laser">
+    <section id="wind-tunnel" className="sec-chamber">
+      <div className="wrap">
+        <div className="chamber-head">
+          <div>
+            <p className="eyebrow" style={{ color: "#93B4FA" }}>
+              02 · 3D Wind Tunnel
+            </p>
+            <h2 className="sec-h2" style={{ color: "var(--text-inverse)" }}>
+              3D Wind Tunnel
+            </h2>
+          </div>
+          <span className="mono" style={{ fontSize: 12, color: "var(--text-inverse-muted)" }}>
+            Live surrogate · per-body LightGBM + joint MLP
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-b border-chamber-line pb-4">
+          <span className="label text-accent-light">
             {phase === "running"
               ? "optimising…"
               : phase === "done"
                 ? "converged"
                 : "idle · awaiting geometry"}
+          </span>
+          <span className="label ml-auto text-inverse/50">
+            6 sliders · 17 parameters pinned to F_S_WWC_WM_520
           </span>
         </div>
 
@@ -244,8 +265,18 @@ export function Console() {
           {/* ---- dials ---- */}
           <div className="min-w-0 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-              <h2 className="display text-[clamp(1.5rem,2.4vw,2.1rem)]">Geometry</h2>
-              <span className="label text-paper/55">6 of 23 parameters</span>
+              <h3
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: "clamp(1.5rem,2.4vw,2.1rem)",
+                  fontWeight: 700,
+                  letterSpacing: "-0.025em",
+                  color: "var(--text-inverse)",
+                }}
+              >
+                Geometry
+              </h3>
+              <span className="label text-inverse/55">6 of 23 parameters</span>
             </div>
 
             <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
@@ -259,7 +290,7 @@ export function Console() {
               ))}
             </div>
 
-            <p className="label mt-4 leading-[1.7] text-paper/50">
+            <p className="label mt-4 leading-[1.7] text-inverse/50">
               The other 17 parameters stay pinned to sample design {SAMPLE_DESIGN.id}.
               Ranges are the real dataset min/max for each parameter.
             </p>
@@ -268,13 +299,13 @@ export function Console() {
               <button
                 onClick={run}
                 disabled={phase === "running"}
-                className="flex-1 bg-rosso px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-paper transition-colors hover:bg-paper hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex-1 rounded-md bg-accent px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {phase === "running" ? "Optimizing…" : "▶ Run optimizer"}
               </button>
               <button
                 onClick={reset}
-                className="border border-paper/30 px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-paper/70 transition-colors hover:border-paper hover:text-paper"
+                className="rounded-md border border-chamber-line px-4 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-inverse/70 transition-colors hover:border-inverse hover:text-inverse"
               >
                 Reset
               </button>
@@ -282,38 +313,38 @@ export function Console() {
 
             <ul className="mt-4 space-y-1.5">
               {CONSTRAINTS.map((c) => (
-                <li key={c} className="label flex items-start gap-2 text-paper/58">
-                  <span className="mt-[3px] h-[5px] w-[5px] shrink-0 bg-laser/70" />
+                <li key={c} className="label flex items-start gap-2 text-inverse/55">
+                  <span className="mt-[3px] h-[5px] w-[5px] shrink-0 bg-accent-light/70" />
                   {c}
                 </li>
               ))}
             </ul>
 
             {phase === "done" && optResult && (
-              <div className="rise mt-4 border border-laser/40 bg-laser/[0.07] p-4">
-                <div className="label text-laser">Search result · 23-parameter optimum</div>
+              <div className="rise mt-4 rounded-md border border-accent-light/40 bg-accent/15 p-4">
+                <div className="label text-accent-light">Search result · 23-parameter optimum</div>
                 <div className="mt-2.5 grid grid-cols-3 gap-3">
                   <div>
-                    <div className="num text-[17px] text-paper">{optResult.bestCd.toFixed(4)}</div>
-                    <div className="label mt-1 text-paper/62">final Cd</div>
+                    <div className="num text-[17px] text-inverse">{optResult.bestCd.toFixed(4)}</div>
+                    <div className="label mt-1 text-inverse/60">final Cd</div>
                   </div>
                   <div>
-                    <div className="num text-[17px] text-laser">{delta(optResult.cdDelta, "", 4)}</div>
-                    <div className="label mt-1 text-paper/62">Δ Cd</div>
+                    <div className="num text-[17px] text-accent-light">{delta(optResult.cdDelta, "", 4)}</div>
+                    <div className="label mt-1 text-inverse/60">Δ Cd</div>
                   </div>
                   <div>
-                    <div className="num text-[17px] text-laser">
+                    <div className="num text-[17px] text-accent-light">
                       +{Math.round(optResult.rangeGainKm)} km
                     </div>
-                    <div className="label mt-1 text-paper/62">range gain</div>
+                    <div className="label mt-1 text-inverse/60">range gain</div>
                   </div>
                 </div>
-                <div className="label mt-3 border-t border-laser/25 pt-3 text-paper/70">
+                <div className="label mt-3 border-t border-accent-light/25 pt-3 text-inverse/70">
                   {optResult.trials} trials · {Math.round(optResult.elapsedMs)} ms · seeded random
                   search + coordinate descent
                 </div>
                 {belowRange && (
-                  <p className="label mt-2 leading-[1.7] text-rosso">
+                  <p className="label mt-2 leading-[1.7]" style={{ color: "#F97066" }}>
                     Below the training Cd range of {OPTIMIZER_RESULT.trainingMinCd.toFixed(3)} –{" "}
                     {OPTIMIZER_RESULT.trainingMaxCd.toFixed(3)}: an extrapolation, not a measured
                     design.
@@ -326,10 +357,10 @@ export function Console() {
           {/* ---- view + gauges ---- */}
           <div className="min-w-0 lg:col-span-7">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <span className="label text-paper/55">
+              <span className="label text-inverse/55">
                 {mode === "hero" ? "Sports Coupe · hero" : "Sports Coupe · live morph"}
               </span>
-              <span className="label text-paper/40">
+              <span className="label text-inverse/40">
                 One car — the coupe morphs with the sliders
               </span>
             </div>
@@ -342,7 +373,7 @@ export function Console() {
               motionPaused={reduced}
             />
 
-            <div className="mt-5 grid grid-cols-2 border-t border-l border-paper/20 sm:grid-cols-3">
+            <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-chamber-line bg-chamber-line sm:grid-cols-3">
               {[
                 {
                   k: "Cd",
@@ -385,17 +416,17 @@ export function Console() {
                   accent: false,
                 },
               ].map((c) => (
-                <div key={c.k} className="border-r border-b border-paper/20">
+                <div key={c.k} className="bg-chamber-panel">
                   <Gauge k={c.k} v={c.v} unit={c.unit} sub={c.sub} accent={c.accent} />
                 </div>
               ))}
             </div>
 
             {/* conformal interval strip — real LightGBM Cd intervals */}
-            <div className="mt-5 border border-paper/20 p-4 sm:p-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-paper/15 pb-3">
-                <span className="label text-paper/65">Split-conformal interval · Cd</span>
-                <span className="num text-[11px] text-paper/65">
+            <div className="mt-5 rounded-lg border border-chamber-line bg-chamber-panel p-4 sm:p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-chamber-line pb-3">
+                <span className="label text-inverse/60">Split-conformal interval · Cd</span>
+                <span className="num text-[11px] text-inverse/60">
                   [{(effCd - CONFORMAL_HALF_WIDTH_95).toFixed(3)},{" "}
                   {(effCd + CONFORMAL_HALF_WIDTH_95).toFixed(3)}]
                 </span>
@@ -406,34 +437,34 @@ export function Console() {
                 const wid = (half: number) => (half / dom) * 100;
                 return (
                   <>
-                    <div className="relative mt-4 h-9 border-x border-paper/20">
+                    <div className="relative mt-4 h-9 border-x border-inverse/20">
                       <div
-                        className="absolute top-3 h-[18px] bg-rosso/25"
+                        className="absolute top-3 h-[18px] bg-accent/25"
                         style={{ left: `${pos(CONFORMAL_HALF_WIDTH_95)}%`, width: `${wid(CONFORMAL_HALF_WIDTH_95)}%` }}
                       />
                       <div
-                        className="absolute top-3 h-[18px] bg-rosso/55"
+                        className="absolute top-3 h-[18px] bg-accent/55"
                         style={{ left: `${pos(CONFORMAL_HALF_WIDTH_90)}%`, width: `${wid(CONFORMAL_HALF_WIDTH_90)}%` }}
                       />
-                      <div className="absolute left-1/2 top-1 h-[34px] w-[2px] -translate-x-1/2 bg-paper" />
+                      <div className="absolute left-1/2 top-1 h-[34px] w-[2px] -translate-x-1/2 bg-inverse" />
                       <div
-                        className="absolute top-1 h-[34px] w-px bg-laser"
+                        className="absolute top-1 h-[34px] w-px bg-accent-light"
                         style={{ left: `${pos(CONFORMAL_HALF_WIDTH_90)}%` }}
                       />
                       <div
-                        className="absolute top-1 h-[34px] w-px bg-laser"
+                        className="absolute top-1 h-[34px] w-px bg-accent-light"
                         style={{ left: `${pos(CONFORMAL_HALF_WIDTH_90) + wid(CONFORMAL_HALF_WIDTH_90)}%` }}
                       />
                     </div>
                     <div className="flex justify-between">
-                      <span className="num text-[10px] text-paper/58">− 0.031</span>
-                      <span className="label text-paper/58">95 % band · 90 % band · mean</span>
-                      <span className="num text-[10px] text-paper/58">+ 0.031</span>
+                      <span className="num text-[10px] text-inverse/55">− 0.031</span>
+                      <span className="label text-inverse/55">95 % band · 90 % band · mean</span>
+                      <span className="num text-[10px] text-inverse/55">+ 0.031</span>
                     </div>
                   </>
                 );
               })()}
-              <p className="label mt-3 leading-relaxed text-paper/58">
+              <p className="label mt-3 leading-relaxed text-inverse/55">
                 Half-widths from the 559-design test-split residuals. Coverage measured at{" "}
                 {CONFORMAL_COVERAGE_90.toFixed(2)}% against a 90% nominal and{" "}
                 {CONFORMAL_COVERAGE_95.toFixed(2)}% against a 95% nominal. Half-widths ±
@@ -445,135 +476,38 @@ export function Console() {
         </div>
 
         {/* ---- live sensitivity (from the real ONNX model) ---- */}
-        <div className="mt-10 border border-paper/20 p-4 sm:p-6 lg:mt-14">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-paper/15 pb-3">
-            <span className="label text-paper/65">Fig. 3.2 — live sensitivity, |dCd/dp| × span</span>
-            <span className="label text-paper/58">recomputed from the hybrid model on every move</span>
+        <div className="mt-10 rounded-lg border border-chamber-line bg-chamber-panel p-4 sm:p-6 lg:mt-14">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-chamber-line pb-3">
+            <span className="label text-inverse/60">Fig. 3.2 — live sensitivity, |dCd/dp| × span</span>
+            <span className="label text-inverse/55">recomputed from the hybrid model on every move</span>
           </div>
 
           <div className="mt-4 space-y-[3px]">
             {sensitivities.map((s) => (
               <div key={s.key} className="group flex items-center gap-3">
-                <span className="label w-[38%] shrink-0 truncate text-paper/65 group-hover:text-paper/80 sm:w-[30%]">
+                <span className="label w-[38%] shrink-0 truncate text-inverse/60 group-hover:text-inverse/80 sm:w-[30%]">
                   {s.label}
                 </span>
-                <div className="relative h-[15px] flex-1 bg-paper/[0.06]">
+                <div className="relative h-[15px] flex-1 bg-inverse/[0.06]">
                   <div
-                    className="absolute inset-y-[2px] bg-rosso transition-[width] duration-300"
+                    className="absolute inset-y-[2px] bg-accent transition-[width] duration-300"
                     style={{ left: "0%", width: `${Math.max(0.5, s.share * 100)}%` }}
                   />
                 </div>
-                <span className="num w-[64px] shrink-0 text-right text-[11px] text-paper/80">
+                <span className="num w-[64px] shrink-0 text-right text-[11px] text-inverse/80">
                   {s.impact.toFixed(4)}
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-paper/15 pt-3">
-            <span className="label text-paper/62">
+          <div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-chamber-line pt-3">
+            <span className="label text-inverse/60">
               baseline = sample design {SAMPLE_DESIGN.id} · Cd {base.cd.toFixed(4)}
             </span>
-            <span className="num text-[13px] text-paper">
-              live Cd = <span className="text-rosso">{pred.cd.toFixed(4)}</span>
+            <span className="num text-[13px] text-inverse">
+              live Cd = <span className="text-accent-light">{pred.cd.toFixed(4)}</span>
             </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ---- triplane phase strip (paper, like the live site) ---- */}
-      <div
-        id="triplane"
-        className="grain relative scroll-mt-16 border-t border-ink/15 bg-paper text-ink"
-      >
-        <div className="relative z-10 mx-auto max-w-[1440px] px-5 py-14 sm:px-8 lg:px-14">
-          <div className="grid gap-8 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:gap-14">
-            <div>
-              <p className="label text-rosso">04 — Triplane phase</p>
-              <h3 className="display mt-3 text-[clamp(1.6rem,3.4vw,3rem)]">
-                Three views,
-                <br />
-                one feature volume
-              </h3>
-              <p className="mt-3 text-[15px] leading-relaxed text-ink/75">
-                The plan to close the accuracy gap the Honest Read names: the tabular model tops
-                out at R² 0.79, and only a model that reads the 3D shape itself can reach 0.95.
-              </p>
-              <p className="mt-4 text-[15px] leading-relaxed text-ink/75">
-                Phase 02, planned, rebuilds the encoder around an orthographic
-                triplane: the geometry is projected into side, plan and front
-                planes, the feature grids are fused, then regressed to Cd.
-                Stage 0 is a proof of concept on ~500 designs with a hard kill
-                gate — it must beat the tabular model on the same subset, or we
-                stop. Training runs on a free Kaggle GPU. Target: Cd R² ≥
-                0.95 on the val split.
-              </p>
-              <div className="mt-6 border-t border-ink/20 pt-4">
-                <div className="flex items-baseline justify-between">
-                  <span className="label text-ash">Cd R² · live model</span>
-                  <span className="num text-[13px] font-medium">0.95 target</span>
-                </div>
-                <div className="mt-3 h-2 w-full bg-ink/10">
-                  <div
-                    className="h-full bg-rosso transition-[width] duration-700 ease-out"
-                    style={{ width: `${Math.round((0.79 / 0.95) * 100)}%` }}
-                  />
-                </div>
-                <div className="label mt-2 flex justify-between text-ash">
-                  <span>0.79 live</span>
-                  <span>1.00</span>
-                </div>
-                <p className="label mt-3 leading-[1.7] text-ash">
-                  Per-body route shipped 1 Dec 2026 — Cd MAE 0.0077, R² 0.79 on the test split.
-                </p>
-              </div>
-
-              <div className="mt-6 border-t border-ink/20 pt-4">
-                <div className="label text-ash">Planned stages — not built yet</div>
-                <ol className="mt-4 space-y-4">
-                  <li className="flex gap-3">
-                    <span className="num shrink-0 text-[13px] font-medium leading-[1.5] text-rosso">0</span>
-                    <div>
-                      <div className="label text-ink">Stage 0 — proof of concept</div>
-                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink/70">
-                        ~500 designs on a free Kaggle GPU. Hard kill gate: it must beat the
-                        tabular model on the same subset, or we stop.
-                      </p>
-                    </div>
-                  </li>
-                  <li className="flex gap-3">
-                    <span className="num shrink-0 text-[13px] font-medium leading-[1.5] text-rosso">1</span>
-                    <div>
-                      <div className="label text-ink">Stage 1 — full build</div>
-                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink/70">
-                        All 4,051 triplanes, resolution sweep 128 vs 256, full val evaluation,
-                        test split touched once.
-                      </p>
-                    </div>
-                  </li>
-                  <li className="flex gap-3">
-                    <span className="num shrink-0 text-[13px] font-medium leading-[1.5] text-rosso">2</span>
-                    <div>
-                      <div className="label text-ink">Stage 2 — ship</div>
-                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink/70">
-                        ONNX export, latency check, then the website integration.
-                      </p>
-                    </div>
-                  </li>
-                </ol>
-              </div>
-            </div>
-
-            <div>
-              <Triplane params={params} />
-              <p className="mt-4 border-t border-ink/20 pt-3 font-mono text-[12px] leading-relaxed text-ink/60">
-                <span className="text-rosso">Fig. 03 — schematic</span> — triplane
-                voxel sketch re-projected from the live geometry above, not a real
-                triplane extraction. The encoder reads 128×128 depth maps per plane.
-                Red cells mark the surface shell the encoder reads; the interior is
-                the occupancy mass it has to infer. Voxel resolution 56 × 25 × 14.
-              </p>
-            </div>
           </div>
         </div>
       </div>

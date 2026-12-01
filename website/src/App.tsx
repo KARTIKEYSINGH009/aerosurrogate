@@ -1,13 +1,23 @@
-import { useEffect } from "react";
-import { Colophon, Rail, TopBar } from "./components/Chrome";
-import { Bottleneck, Hero } from "./components/Hero";
-import { Console } from "./components/Console";
-import { Method, Range } from "./components/Method";
-import { Dataset, Validation } from "./components/Validation";
-import { Shadovane } from "./components/Shadovane";
+import { useEffect, useMemo, useState } from "react";
+import { Footer, TopBar } from "./components/Chrome";
+import { Hero, Ticker } from "./components/Hero";
+import { Architecture } from "./components/Architecture";
 import { WakePlate } from "./components/WakePlate";
+import { Console } from "./components/Console";
+import { Benchmarks } from "./components/Benchmarks";
+import { Roadmap } from "./components/Roadmap";
+import {
+  DEFAULT_DESIGN_PARAMS,
+  predictAero,
+  type DesignParams,
+} from "./neon/data/constants";
 
 export default function App() {
+  // Geometry state lives here so the wind tunnel, the triplane figure and
+  // the SAE J2263 bridge all read the same live prediction.
+  const [params, setParams] = useState<DesignParams>(DEFAULT_DESIGN_PARAMS);
+  const pred = useMemo(() => predictAero(params), [params]);
+
   useEffect(() => {
     const nodes = Array.from(document.querySelectorAll<HTMLElement>("main > section"));
     const revealAll = () => nodes.forEach((n) => n.classList.add("is-in"));
@@ -42,24 +52,21 @@ export default function App() {
   return (
     <>
       <a
-        href="#console"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:bg-rosso focus:px-4 focus:py-2 focus:font-mono focus:text-[11px] focus:uppercase focus:tracking-widest focus:text-paper"
+        href="#wind-tunnel"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:font-mono focus:text-[11px] focus:uppercase focus:tracking-widest focus:text-white"
       >
-        Skip to the console
+        Skip to the wind tunnel
       </a>
       <TopBar />
-      <Rail />
-      <main className="pt-12 lg:pl-[76px]">
+      <main>
         <Hero />
-        <Bottleneck />
+        <Ticker />
+        <Architecture />
         <WakePlate />
-        <Console />
-        <Method />
-        <Range />
-        <Validation />
-        <Dataset />
-        <Shadovane />
-        <Colophon />
+        <Console params={params} onParamsChange={setParams} />
+        <Benchmarks liveCd={pred.cd} liveFrontalArea={pred.frontalArea} />
+        <Roadmap params={params} />
+        <Footer />
       </main>
     </>
   );
