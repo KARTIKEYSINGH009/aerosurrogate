@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LOGO_DATA_URI } from "@/lib/logoMark";
 
 export const SECTIONS = [
   { id: "architecture", n: "01", label: "Architecture" },
@@ -8,27 +9,20 @@ export const SECTIONS = [
 ];
 
 export function Mark({ className = "" }: { className?: string }) {
-  // The chosen AeroSurrogate logo (Gemini swoosh): dark rounded tile with
-  // a cream swoosh and a red swoosh, matching favicon.svg. The red stays:
-  // it is part of the logo the user chose. Reads at 18 px.
+  // The FULL chosen AeroSurrogate logo (Gemini car swoosh) on its dark
+  // rounded tile, not the simplified two-stroke favicon mark. The swoosh
+  // is cream with a red accent; it needs the dark tile to read on the
+  // light header. The logo is a wide tile (~2.8:1), so it is sized by
+  // height and the width follows. The simplified mark lives only in
+  // favicon.svg now.
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#15161a" />
-      <path
-        d="M3 20C9 12 16 10 29 14"
-        fill="none"
-        stroke="#F4F1EA"
-        strokeWidth="3.6"
-        strokeLinecap="round"
-      />
-      <path
-        d="M4 24C12 24 16 12 28 10"
-        fill="none"
-        stroke="#D9300F"
-        strokeWidth="3.6"
-        strokeLinecap="round"
-      />
-    </svg>
+    <img
+      src={LOGO_DATA_URI}
+      alt=""
+      aria-hidden="true"
+      className={className}
+      style={{ height: "36px", width: "auto", display: "block" }}
+    />
   );
 }
 
@@ -75,9 +69,7 @@ export function TopBar() {
       />
       <div className="wrap nav-inner">
         <a href="#top" className="brand" aria-label="AeroSurrogate home">
-          <span className="brand-mark" aria-hidden="true">
-            <Mark className="h-[18px] w-[18px]" />
-          </span>
+          <Mark className="h-[36px] w-auto shrink-0" />
           <span>AeroSurrogate</span>
         </a>
 
