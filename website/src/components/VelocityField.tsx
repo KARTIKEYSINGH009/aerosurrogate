@@ -1,853 +1,742 @@
 import { useEffect, useRef, useState } from "react";
 import { usePrefersReducedMotion } from "@/lib/hooks";
+import {
+  EQUUS_IMG_URI,
+  EQUUS_WHEELS,
+  EQUUS_RIM_R,
+  EQUUS_ASPECT,
+} from "@/lib/equusCarImage";
 
 /**
- * Hero CFD-style flow visualization. Canvas streamlines flow left to right
- * over a detailed de-logoed luxury sedan (S-Class shape: long hood, formal
- * roof, distinct trunk, upright slatted grille), like smoke or water in a
- * wind tunnel: the flow speeds up over the roof and separates into a
- * turbulent wake behind the rear deck.
+ * Hero real-time 2D Lattice-Boltzmann (D2Q9) flow visualization, ported
+ * from the standalone real-time LBM solver file.
  *
- * Three modes of the same schematic visualization (tabs at the top):
- *  - Velocity: streamlines + a velocity contour, colored by local flow
- *    speed on a blue → cyan → green → yellow → red scale, with a colorbar
- *    (Velocity, m/s) on the right.
- *  - Pressure: the same flow shaded by an illustrative Cp field
- *    (stagnation at the nose, suction over the roof, mild wake deficit),
- *    with a Cp colorbar. NOT real CFD pressure.
- *  - Streamlines: plain cobalt/slate streamlines, no color fill.
+ * A genuine fluid simulation runs live in the browser: a 280x140 D2Q9
+ * lattice with BGK collision, bounce-back on the car silhouette, a
+ * uniform inlet, an open outlet, an open-sky top boundary, and a moving
+ * road belt at the floor. The car is the 2015 Equus Bass 770 render
+ * (Ddiaz Design, CC-BY-NC-SA-4.0); its silhouette is rasterized into
+ * the LBM barrier mask, and the render is drawn over the live field
+ * with wheels that spin with speed.
  *
- * COLOR SCALE NOTE: the colorbar matches the reference's 0–40 m/s at
- * 110 km/h: it spans 1.31 × freestream (0–40 m/s at 110 km/h, 0–60 at
- * 160 km/h), rounded to the nearest 5. The schematic field's own roof
- * peak is 1.42 × freestream, so the roof saturates at the top color,
- * exactly as in the reference. The scale is derived from the model's
- * own field, not invented.
+ * Four modes of the same solver output (tabs at the top):
+ *  - Velocity: speed magnitude on the rainbow scale, with a colorbar
+ *    (Velocity, m/s). The bar max scales with the speed control
+ *    (45 m/s at 110 km/h), and the field normalizes by the same max,
+ *    so the bar and the field always agree.
+ *  - Pressure: Cp from the local density, with a Cp colorbar.
+ *    NOT real CFD pressure.
+ *  - Vorticity: curl of the velocity field, with a Vorticity colorbar.
+ *  - Streamlines: streamlines traced live from the LBM velocity field
+ *    (RK2 integration), cobalt on a light grid, no color fill.
  *
  * This is a flow VISUALIZATION, not a CFD result and not a wind tunnel
- * measurement. The probe HUD is a visualization probe: P_aero is the
- * live closed form P = ½ρ·Cd·A·v³ with the LIVE Cd and area from the
- * geometry state, and Cp is a probe-local coefficient from the flow
- * field, not a measured pressure tap.
+ * measurement. The probe HUD samples the live LBM field: P_aero is the
+ * closed form P = 1/2 rho Cd A v^3 with the LIVE Cd and area from the
+ * geometry state, and Cp is a probe-local coefficient from the solver
+ * density, not a measured pressure tap.
  *
  * Controls: play/pause starts and stops the animation; the speed slider
- * (60–160 km/h) and the speed dropdown scale particle velocity and streak
- * length and drive the probe HUD values. The Cd chip shows the LIVE Cd
- * from the geometry state. No 3D model in the hero; the only 3D car on
- * the page is in the wind tunnel section. Animation pauses under
- * prefers-reduced-motion.
+ * (60-160 km/h) and the speed dropdown drive the solver itself (more
+ * LBM substeps per frame at higher speed, so the flow visibly responds)
+ * and the probe HUD values. The Cd chip shows the LIVE Cd from the
+ * geometry state. Animation pauses under prefers-reduced-motion.
  */
 
-// Car span in normalised stage coordinates (0 nose, 1 tail in u-space).
-const CAR_X0 = 0.18;
-const CAR_X1 = 0.82;
-const GROUND_Y = 0.8;
+// ---------------------------------------------------------------------------
+// LBM core (D2Q9, BGK). Ported from the standalone solver file.
+// ---------------------------------------------------------------------------
+const NX = 280;
+const NY = 140;
+const N = NX * NY;
+const GROUND_ROW = Math.round(NY * 0.84);
+const GROUND_Y = GROUND_ROW / NY;
+const U0 = 0.092;
+const VISC = 0.0072;
+const OMEGA = 1.0 / (3.0 * VISC + 0.5);
+const AIR_RHO = 1.225;
 
-/**
- * Upper body profile of the de-logoed luxury sedan (S-Class shape),
- * ported from the standalone hero visualization. 3-box shape: long flat
- * hood, upright windscreen, formal flat roof over the long cabin, gentle
- * rear window, distinct flat trunk deck with a lip spoiler. Values are
- * the source file's profile shifted +0.015 in yn so its ground (0.785)
- * lands on this stage's ground (0.80). The flow model reads this same
- * profile, so the streamlines and the drawn car agree exactly.
- */
-function getBodyY(xn: number): number {
-  const u = Math.max(0, Math.min(1, (xn - CAR_X0) / (CAR_X1 - CAR_X0)));
-  if (u < 0.02) {
-    // Upright nose tip (tall grille face, slight rake)
-    const t = u / 0.02;
-    return 0.66 - 0.035 * Math.pow(t, 0.5);
-  }
-  if (u < 0.33) {
-    // Long, nearly flat luxury hood
-    const t = (u - 0.02) / 0.31;
-    return 0.625 - 0.045 * Math.pow(t, 0.9);
-  }
-  if (u < 0.48) {
-    // Upright windscreen up to the formal roof front
-    const t = (u - 0.33) / 0.15;
-    return 0.58 - 0.165 * (t * t * (3 - 2 * t));
-  }
-  if (u < 0.68) {
-    // Formal flat roof crown over the long cabin
-    const t = (u - 0.48) / 0.2;
-    return 0.415 - 0.005 * Math.sin(t * Math.PI) + 0.003 * t;
-  }
-  if (u < 0.8) {
-    // Gentle rear window down to the trunk deck
-    const t = (u - 0.68) / 0.12;
-    return 0.418 + 0.092 * Math.pow(t, 1.1);
-  }
-  if (u < 0.95) {
-    // Distinct flat trunk deck
-    const t = (u - 0.8) / 0.15;
-    return 0.51 + 0.01 * t;
-  }
-  // Subtle lip spoiler & crisp Kamm tail
-  const t = (u - 0.95) / 0.05;
-  return 0.52 - 0.005 * Math.sin(t * Math.PI) + 0.042 * t;
+const EX = new Int8Array([0, 1, 0, -1, 0, 1, -1, -1, 1]);
+const EY = new Int8Array([0, 0, 1, 0, -1, 1, 1, -1, -1]);
+const WT = new Float32Array([4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36]);
+const OPP = new Uint8Array([0, 3, 4, 1, 2, 7, 8, 5, 6]);
+
+// Fastback (2015 Equus Bass 770) — the hero's sample F_S_WWC_WM_520.
+// Cd and area below are the file's own values for reference; the Cd chip
+// and probe P_aero always use the LIVE Cd/area from the geometry state.
+const CAR_X0 = 0.16;
+const CAR_X1 = 0.7;
+const CAR_FRONT_AXLE = 0.215;
+const CAR_REAR_AXLE = 0.795;
+const CAR_WHEEL_FRAC = 0.078;
+const CAR_CD = 0.2557;
+const CAR_AREA = 2.1966;
+
+const clampN = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+function feq(k: number, r: number, vx: number, vy: number): number {
+  const eu = EX[k] * vx + EY[k] * vy;
+  const u2 = vx * vx + vy * vy;
+  return WT[k] * r * (1.0 + 3.0 * eu + 4.5 * eu * eu - 1.5 * u2);
 }
 
-function getFlowEnvelopeY(xn: number): number {
-  if (xn >= CAR_X0 && xn <= CAR_X1) return getBodyY(xn);
-  if (xn < CAR_X0) {
-    const t = Math.min(1, (CAR_X0 - xn) / 0.14);
-    const s = t * t * (3 - 2 * t);
-    return 0.66 * (1 - s) + 0.68 * s;
+/** Upper body profile of the fastback (u 0 nose to 1 tail, returns yn). */
+function evalUpperBodyY(u: number): number {
+  if (u < 0.045) {
+    const t = u / 0.045;
+    return 0.728 - 0.088 * Math.pow(t, 0.56);
   }
-  const t = Math.min(1, (xn - CAR_X1) / 0.14);
-  const s = t * t * (3 - 2 * t);
-  return 0.56 * (1 - s) + 0.63 * s;
+  if (u < 0.295) {
+    const t = (u - 0.045) / 0.25;
+    const fenderLift = 0.008 * Math.sin(Math.pow(t, 0.85) * Math.PI);
+    return 0.64 - 0.058 * Math.pow(t, 0.82) - fenderLift;
+  }
+  if (u < 0.52) {
+    const t = (u - 0.295) / 0.225;
+    return 0.582 - 0.14 * (t * t * (3 - 2 * t));
+  }
+  if (u < 0.64) {
+    const t = (u - 0.52) / 0.12;
+    return 0.442 - 0.008 * Math.sin(t * Math.PI) + 0.008 * t;
+  }
+  if (u < 0.94) {
+    const t = (u - 0.64) / 0.3;
+    return 0.45 + 0.132 * Math.pow(t, 1.18);
+  }
+  const t = (u - 0.94) / 0.06;
+  return 0.582 - 0.008 * Math.sin(t * Math.PI) + 0.024 * t;
 }
 
-/** Normalised streamline height for a lane `off` above the body. */
-function streamlineY(xn: number, off: number): number {
-  const envY = getFlowEnvelopeY(xn);
-  const freeY = 0.69 - off * 1.22;
-  const inf = Math.max(0.22, 1 - off * 1.85);
-  return (envY - off * 0.86) * inf + freeY * (1 - inf);
+type CarMetrics = {
+  x0: number;
+  x1: number;
+  carW: number;
+  groundPx: number;
+  wheelR: number;
+  wheelY: number;
+  underPx: number;
+  fx: number;
+  rx: number;
+  archR: number;
+};
+
+function getCarMetrics(W: number, H: number): CarMetrics {
+  const x0 = CAR_X0 * W;
+  const x1 = CAR_X1 * W;
+  const carW = x1 - x0;
+  const groundPx = GROUND_Y * H;
+  const wheelR = Math.min(carW * CAR_WHEEL_FRAC, H * 0.091);
+  const wheelY = groundPx - wheelR;
+  const underPx = groundPx - wheelR * 0.42;
+  const fx = x0 + carW * CAR_FRONT_AXLE;
+  const rx = x0 + carW * CAR_REAR_AXLE;
+  const archR = wheelR * 1.13;
+  return { x0, x1, carW, groundPx, wheelR, wheelY, underPx, fx, rx, archR };
 }
 
-/**
- * Local speed as a fraction of freestream, at a point (xn, yn) in
- * normalised stage coordinates (yn 0 top, 1 bottom, ground at 0.80).
- * Freestream 1.0; accelerates over the roof (peak 1.42); fast under the
- * car (1.18); slow in the separated wake (0.42, recovering downstream).
- * Used by the contour, the streamline colors, and the particle advance,
- * so the picture and the motion agree.
- */
-function velocityFactor(xn: number, yn: number): number {
-  if (xn > CAR_X1) {
-    const d = Math.min(1, (xn - CAR_X1) / 0.16);
-    const wake = 0.42 + 0.28 * d;
-    // Above the rear deck the flow recovers toward freestream, so the
-    // wake boundary reads as a soft diagonal, not a hard vertical seam.
-    const yDeck = 0.56;
-    const above = Math.max(0, Math.min(1, (yDeck - yn) / 0.25));
-    let v = wake + (1.0 - wake) * above * 0.7;
-    // Shear layer: the fast roof flow separates off the tail and stays
-    // fast for a short distance behind the car, so the wake starts red
-    // at the deck and cools downstream, like the reference.
-    const shear =
-      Math.exp(-Math.pow((xn - CAR_X1) / 0.05, 2)) *
-      Math.exp(-Math.pow((yn - 0.56) / 0.07, 2));
-    v = Math.max(v, 0.42 + 1.0 * shear);
-    // Vortex bumps: bright eddies in the separated wake, the swirling
-    // green/yellow/red cells behind the car in the reference.
-    const v1 =
-      0.8 *
-      Math.exp(
-        -(Math.pow((xn - 0.88) / 0.055, 2) + Math.pow((yn - 0.64) / 0.05, 2)),
-      );
-    const v2 =
-      0.6 *
-      Math.exp(
-        -(Math.pow((xn - 0.95) / 0.05, 2) + Math.pow((yn - 0.59) / 0.045, 2)),
-      );
-    return Math.min(1.45, v + v1 + v2);
+function traceCarBodyPath(
+  targetCtx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  includeWheelsInSilhouette: boolean,
+): void {
+  const m = getCarMetrics(W, H);
+  const { x0, x1, carW, wheelR, wheelY, underPx, fx, rx, archR } = m;
+  const noseY = evalUpperBodyY(0) * H;
+
+  targetCtx.beginPath();
+  const steps = 88;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const px = x0 + u * carW;
+    const py = evalUpperBodyY(u) * H;
+    if (i === 0) targetCtx.moveTo(px, py);
+    else targetCtx.lineTo(px, py);
   }
-  if (xn < CAR_X0) return 1.0;
-  const yTop = getBodyY(xn);
-  if (yn < yTop) {
-    const h = yTop - yn;
-    const roof = Math.exp(-Math.pow((xn - 0.55) / 0.24, 2));
-    const near = Math.exp(-h / 0.1);
-    return 1 + 0.42 * roof * near;
+
+  // Rear bumper & diffuser upsweep
+  targetCtx.lineTo(x1, underPx - wheelR * 0.28);
+  targetCtx.lineTo(x1 - carW * 0.04, underPx);
+
+  if (includeWheelsInSilhouette) {
+    // Solid outer silhouette mask for the LBM obstacle & wheel-well clipping
+    targetCtx.lineTo(x0 + carW * 0.022, underPx);
+    targetCtx.quadraticCurveTo(
+      x0 - carW * 0.006,
+      underPx - wheelR * 0.06,
+      x0 - carW * 0.005,
+      underPx - wheelR * 0.24,
+    );
+    targetCtx.quadraticCurveTo(x0 - carW * 0.008, (noseY + underPx) * 0.5, x0, noseY);
+    targetCtx.closePath();
+    return;
   }
-  // Fast underbody channel, only between the underbody and the ground
-  // (yn 0.745-0.80). Below the ground line the field is freestream.
-  if (yn > 0.745) return yn <= 0.8 ? 1.18 : 1.0;
-  return 0; // inside the body (covered by the sedan)
+
+  // Clean semicircular wheel arches sitting strictly inside painted fenders
+  const dy = clampN((underPx - wheelY) / archR, -0.58, 0.58);
+  const aR = Math.asin(dy);
+  const aL = Math.PI - aR;
+
+  targetCtx.lineTo(rx + Math.cos(aR) * archR, underPx);
+  targetCtx.arc(rx, wheelY, archR, aR, aL, true);
+  targetCtx.lineTo(fx + Math.cos(aR) * archR, underPx);
+  targetCtx.arc(fx, wheelY, archR, aR, aL, true);
+  // Sculpted front chin splitter & aerodynamic bumper nose
+  targetCtx.lineTo(x0 + carW * 0.022, underPx);
+  targetCtx.quadraticCurveTo(
+    x0 - carW * 0.006,
+    underPx - wheelR * 0.06,
+    x0 - carW * 0.005,
+    underPx - wheelR * 0.24,
+  );
+  targetCtx.quadraticCurveTo(x0 - carW * 0.008, (noseY + underPx) * 0.5, x0, noseY);
+  targetCtx.closePath();
 }
 
-/** Illustrative Cp field. NOT real CFD pressure. */
-function cpField(xn: number, yn: number): number {
-  if (xn > CAR_X1) {
-    // Wake deficit, recovering toward freestream above the rear deck.
-    const yDeck = 0.56;
-    const above = Math.max(0, Math.min(1, (yDeck - yn) / 0.25));
-    return -0.15 * (1 - above * 0.7);
-  }
-  if (xn < CAR_X0) return 0;
-  const yTop = getBodyY(xn);
-  if (yn < yTop) {
-    const h = yTop - yn;
-    const decay = Math.exp(-h / 0.12);
-    const stag = Math.exp(-Math.pow((xn - CAR_X0) / 0.05, 2));
-    const suction = -0.6 * Math.exp(-Math.pow((xn - 0.55) / 0.22, 2));
-    return Math.max(-0.7, Math.min(1, (stag + suction) * decay));
-  }
-  if (yn > 0.745) return 0.05;
-  return 0;
-}
-
-// Peak of velocityFactor (roof, 1.42 × freestream). The colorbar uses
-// COLORBAR_FACTOR below, so the bar tops out at 40 m/s at 110 km/h,
-// matching the reference's 0-40 scale (60 at 160 km/h).
-const COLORBAR_FACTOR = 1.31; // 1.31 × freestream = 40 m/s at 110 km/h
-
-/**
- * Reference-look contour mapping. The reference's far field is blue
- * (freestream) and the roof saturates red, so the contour does NOT
- * map absolute velocity straight onto the jet scale (that puts the
- * freestream at yellow). Instead the local speed ratio v (0.42 wake
- * core … 1.42 roof peak) is remapped onto the jet scale through
- * control points, so the wake and the freestream both read blue, the
- * underbody reads cyan-green, and the roof reads yellow-red. The
- * colorbar keeps the reference's 0-40 m/s rainbow scale; the field is
- * a schematic, as the label says, not CFD data.
- */
-const CONTOUR_MAP: [number, number][] = [
-  [0.35, 0.12],
-  [0.7, 0.18],
-  [1.0, 0.26],
-  [1.15, 0.38],
-  [1.28, 0.62],
-  [1.38, 0.85],
-  [1.45, 1.0],
-];
-function contourT(v: number): number {
-  if (v <= CONTOUR_MAP[0][0]) return CONTOUR_MAP[0][1];
-  for (let i = 1; i < CONTOUR_MAP.length; i++) {
-    if (v <= CONTOUR_MAP[i][0]) {
-      const [v0, t0] = CONTOUR_MAP[i - 1];
-      const [v1, t1] = CONTOUR_MAP[i];
-      return t0 + ((v - v0) / (v1 - v0 || 1)) * (t1 - t0);
-    }
-  }
-  return CONTOUR_MAP[CONTOUR_MAP.length - 1][1];
-}
-
+// ---------------------------------------------------------------------------
+// Colormaps. These are the standalone file's exact stops and gradients, so
+// the rendered field and the colorbar always agree with each other.
+// ---------------------------------------------------------------------------
 type RGB = [number, number, number];
-const JET_STOPS: [number, RGB][] = [
-  [0, [0, 0, 143]],
-  [0.15, [0, 80, 255]],
-  [0.35, [0, 200, 255]],
-  [0.5, [0, 220, 120]],
-  [0.65, [180, 230, 0]],
-  [0.8, [255, 200, 0]],
-  [0.9, [255, 80, 0]],
-  [1, [200, 0, 0]],
-];
-const JET_GRADIENT =
-  "linear-gradient(to top, rgb(0,0,143) 0%, rgb(0,80,255) 15%, rgb(0,200,255) 35%, rgb(0,220,120) 50%, rgb(180,230,0) 65%, rgb(255,200,0) 80%, rgb(255,80,0) 90%, rgb(200,0,0) 100%)";
-const CP_GRADIENT =
-  "linear-gradient(to top, rgb(0,90,200) 0%, rgb(255,255,255) 41%, rgb(200,0,0) 100%)";
 
-function lerpStops(stops: [number, RGB][], t: number): RGB {
-  const c = Math.max(0, Math.min(1, t));
-  for (let i = 1; i < stops.length; i++) {
-    if (c <= stops[i][0]) {
-      const [t0, c0] = stops[i - 1];
-      const [t1, c1] = stops[i];
-      const f = (c - t0) / (t1 - t0 || 1);
+function sampleStopRGB(t: number, stops: [number, number, number, number][]): RGB {
+  const c = clampN(t, 0, 1);
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (c >= a[0] && c <= b[0]) {
+      const f = (c - a[0]) / (b[0] - a[0]);
       return [
-        c0[0] + (c1[0] - c0[0]) * f,
-        c0[1] + (c1[1] - c0[1]) * f,
-        c0[2] + (c1[2] - c0[2]) * f,
+        Math.round(a[1] + (b[1] - a[1]) * f),
+        Math.round(a[2] + (b[2] - a[2]) * f),
+        Math.round(a[3] + (b[3] - a[3]) * f),
       ];
     }
   }
-  return stops[stops.length - 1][1];
+  const last = stops[stops.length - 1];
+  return [last[1], last[2], last[3]];
 }
 
-function jet(t: number): RGB {
-  return lerpStops(JET_STOPS, t);
+const VEL_STOPS: [number, number, number, number][] = [
+  [0.0, 11, 27, 125],
+  [0.22, 21, 98, 212],
+  [0.46, 25, 194, 198],
+  [0.68, 94, 216, 98],
+  [0.85, 244, 210, 52],
+  [1.0, 220, 44, 26],
+];
+const PRES_STOPS: [number, number, number, number][] = [
+  [0.0, 18, 54, 181],
+  [0.3, 58, 152, 230],
+  [0.55, 232, 238, 246],
+  [0.78, 242, 155, 63],
+  [1.0, 209, 36, 27],
+];
+const VORT_STOPS: [number, number, number, number][] = [
+  [0.0, 18, 72, 200],
+  [0.28, 91, 166, 240],
+  [0.5, 21, 26, 36],
+  [0.72, 242, 139, 60],
+  [1.0, 220, 38, 38],
+];
+
+const VEL_GRADIENT =
+  "linear-gradient(to top, #0B1B7D 0%, #1562D4 22%, #19C2C6 46%, #5ED862 68%, #F4D234 85%, #DC2C1A 100%)";
+const PRES_GRADIENT =
+  "linear-gradient(to top, #1236B5 0%, #3A98E6 30%, #E8EEF6 55%, #F29B3F 78%, #D1241B 100%)";
+const VORT_GRADIENT =
+  "linear-gradient(to top, #1248C8 0%, #5BA6F0 28%, #151A24 50%, #F28B3C 72%, #DC2626 100%)";
+
+/** Colorbar max in m/s. The field normalizes by this same value. */
+function getMaxDisplayV(speedKmh: number): number {
+  return Math.round((speedKmh / 110) * 45);
 }
 
-function cpColor(cp: number): RGB {
-  const t = Math.max(0, Math.min(1, (cp + 0.7) / 1.7));
-  if (t < 0.41) {
-    const f = t / 0.41;
-    return [0 + 255 * f, 90 + 165 * f, 200 + 55 * f];
-  }
-  const f = (t - 0.41) / 0.59;
-  return [255 - 55 * f, 255 - 255 * f, 255 - 255 * f];
-}
+type Mode = "velocity" | "pressure" | "vorticity" | "streamlines";
 
-function mixWhite(c: RGB, f: number): RGB {
-  return [c[0] + (255 - c[0]) * f, c[1] + (255 - c[1]) * f, c[2] + (255 - c[2]) * f];
-}
-
-function rgba(c: RGB, a: number): string {
-  return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
-}
-
-const clampN = (v: number, lo: number, hi: number) =>
-  v < lo ? lo : v > hi ? hi : v;
-
-// Source-file body profile (unshifted, source coordinates: car [0.16, 0.80],
-// ground 0.785). Used only by drawSedan, which draws in a translated
-// context that maps source coordinates onto the live stage. getBodyY is
-// exactly sedanTopY(xn - 0.02) + 0.015.
-function sedanTopY(xn: number): number {
-  const u = (xn - 0.16) / 0.64;
-  if (u < 0.02) {
-    const t = u / 0.02;
-    return 0.645 - 0.035 * Math.pow(t, 0.5);
-  }
-  if (u < 0.33) {
-    const t = (u - 0.02) / 0.31;
-    return 0.61 - 0.045 * Math.pow(t, 0.9);
-  }
-  if (u < 0.48) {
-    const t = (u - 0.33) / 0.15;
-    return 0.565 - 0.165 * (t * t * (3 - 2 * t));
-  }
-  if (u < 0.68) {
-    const t = (u - 0.48) / 0.2;
-    return 0.4 - 0.005 * Math.sin(t * Math.PI) + 0.003 * t;
-  }
-  if (u < 0.8) {
-    const t = (u - 0.68) / 0.12;
-    return 0.403 + 0.092 * Math.pow(t, 1.1);
-  }
-  if (u < 0.95) {
-    const t = (u - 0.8) / 0.15;
-    return 0.495 + 0.01 * t;
-  }
-  const t = (u - 0.95) / 0.05;
-  return 0.505 - 0.005 * Math.sin(t * Math.PI) + 0.042 * t;
-}
-
-    /**
- * Detailed de-logoed luxury sedan (S-Class shape), ported from the
- * standalone hero visualization. Drawn in the source file's own
- * coordinates (car [0.16, 0.80], ground 0.785) inside a translated
- * context that maps them onto the live stage (car [0.18, 0.82],
- * ground 0.80), so the drawn car agrees exactly with getBodyY and the
- * flow model. No brand marks, no logos, no badges anywhere. The wheel
- * spokes rotate with the animation phase and speed.
- */
-function drawSedan(
-ctx: CanvasRenderingContext2D,
-W: number,
-H: number,
-phase: number,
-speedKmh: number,
-) {
-      const SX0 = 0.16;
-      const SX1 = 0.8;
-      const SGROUND = 0.785;
-      const SUNDER = 0.728;
-      const groundPx = SGROUND * H;
-      const x0 = SX0 * W;
-      const x1 = SX1 * W;
-      const carW = x1 - x0;
-      const underPx = SUNDER * H;
-
-      const frontWheelX = x0 + carW * 0.215;
-      const rearWheelX = x0 + carW * 0.795;
-      // 20-inch wheels: ~700 mm diameter vs 5096 mm length
-      const wheelR = carW * 0.069;
-      const wheelY = groundPx - wheelR;
-
-      ctx.save();
-      ctx.translate(0.02 * W, 0.015 * H);
-
-      // 1. Ground Datum Line & Soft Contact Shadow Under Chassis
-      ctx.strokeStyle = 'rgba(20, 24, 32, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(W * 0.05, groundPx);
-      ctx.lineTo(W * 0.95, groundPx);
-      ctx.stroke();
-
-      const shadowGrad = ctx.createRadialGradient(
-        (x0 + x1) * 0.5, groundPx, carW * 0.05,
-        (x0 + x1) * 0.5, groundPx, carW * 0.52
-      );
-      shadowGrad.addColorStop(0, 'rgba(10, 14, 22, 0.52)');
-      shadowGrad.addColorStop(0.75, 'rgba(10, 14, 22, 0.26)');
-      shadowGrad.addColorStop(1, 'rgba(10, 14, 22, 0.0)');
-      ctx.fillStyle = shadowGrad;
-      ctx.beginPath();
-      ctx.ellipse((x0 + x1) * 0.5, groundPx + 1, carW * 0.52, wheelR * 0.28, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Build Main Sculpted Car Body Path
-      function traceBodyPath() {
-        ctx.beginPath();
-        const n = 72;
-        for (let i = 0; i <= n; i++) {
-          const xn = SX0 + (i / n) * (SX1 - SX0);
-          const yn = sedanTopY(xn);
-          const px = xn * W;
-          const py = yn * H;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        // Crisp rear fascia + diffuser upsweep
-        ctx.lineTo(x1, underPx - carW * 0.026);
-        ctx.lineTo(x1 - carW * 0.042, underPx);
-        // Rear wheel arch cutout (clean semicircle over top of rear tire)
-        const archR = wheelR * 1.13;
-        const archDy = clampN((underPx - wheelY) / archR, -0.4, 0.4);
-        const aRight = Math.asin(archDy);
-        const aLeft = Math.PI - aRight;
-        ctx.lineTo(rearWheelX + Math.cos(aRight) * archR, underPx);
-        ctx.arc(rearWheelX, wheelY, archR, aRight, aLeft, true);
-        // Razor-straight horizontal rocker sill between axles
-        ctx.lineTo(frontWheelX + Math.cos(aRight) * archR, underPx);
-        // Front wheel arch cutout (clean semicircle over top of front tire)
-        ctx.arc(frontWheelX, wheelY, archR, aRight, aLeft, true);
-        // Front splitter & sculpted chin
-        ctx.lineTo(x0 + carW * 0.012, underPx);
-        ctx.lineTo(x0 - carW * 0.004, underPx - carW * 0.028);
-        ctx.closePath();
-      }
-
-      // Glossy Deep Black Luxury Paint Gradient
-      const paintGrad = ctx.createLinearGradient(0, 0.40 * H, 0, underPx);
-      paintGrad.addColorStop(0.00, '#3E4653'); // Roof specular crown
-      paintGrad.addColorStop(0.20, '#23272F');
-      paintGrad.addColorStop(0.42, '#55627A'); // Bright shoulder reflection band
-      paintGrad.addColorStop(0.50, '#14181F'); // Crisp character line transition
-      paintGrad.addColorStop(0.80, '#20242D'); // Lower door bounce light
-      paintGrad.addColorStop(1.00, '#0C0F14'); // Deep rocker shadow
-
-      traceBodyPath();
-      ctx.fillStyle = paintGrad;
-      ctx.fill();
-
-      // Clip interior body details cleanly to the sculpted body silhouette
-      ctx.save();
-      traceBodyPath();
-      ctx.clip();
-
-      // Roofline specular highlight ribbon
-      ctx.strokeStyle = 'rgba(235, 242, 255, 0.42)';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      for (let i = 4; i <= 68; i++) {
-        const xn = SX0 + (i / 72) * (SX1 - SX0);
-        const px = xn * W;
-        const py = sedanTopY(xn) * H + 2.2;
-        if (i === 4) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      // Beltline: full-length shoulder character line, rising gently to the tail
-      ctx.strokeStyle = 'rgba(210, 224, 244, 0.34)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.05, 0.578 * H);
-      ctx.bezierCurveTo(
-        x0 + carW * 0.35, 0.570 * H,
-        x0 + carW * 0.65, 0.556 * H,
-        x1 - carW * 0.02, 0.544 * H
-      );
-      ctx.stroke();
-
-      // Hood clearcoat highlight streak (long luxury hood)
-      ctx.strokeStyle = 'rgba(225, 236, 250, 0.28)';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.05, 0.600 * H);
-      ctx.bezierCurveTo(
-        x0 + carW * 0.14, 0.590 * H,
-        x0 + carW * 0.22, 0.580 * H,
-        x0 + carW * 0.315, 0.568 * H
-      );
-      ctx.stroke();
-
-      // Hood center ridge: a fine second line just under the highlight, nose to windscreen
-      ctx.strokeStyle = 'rgba(225, 236, 250, 0.16)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.05, 0.608 * H);
-      ctx.bezierCurveTo(
-        x0 + carW * 0.14, 0.598 * H,
-        x0 + carW * 0.22, 0.588 * H,
-        x0 + carW * 0.315, 0.576 * H
-      );
-      ctx.stroke();
-
-      // Lower door sculpted aero undercut
-      ctx.fillStyle = 'rgba(8, 10, 14, 0.48)';
-      ctx.beginPath();
-      ctx.moveTo(frontWheelX + wheelR * 1.15, underPx - carW * 0.042);
-      ctx.lineTo(rearWheelX - wheelR * 1.15, underPx - carW * 0.052);
-      ctx.lineTo(rearWheelX - wheelR * 1.12, underPx);
-      ctx.lineTo(frontWheelX + wheelR * 1.12, underPx);
-      ctx.closePath();
-      ctx.fill();
-
-      // Large Upright Luxury Grille (tall, chrome-framed, horizontal slats, NO emblem)
-      // Spans nearly the full nose face so it reads as a grille, not a slot
-      const grilleX = x0 - 1;
-      const grilleTop = 0.650 * H;
-      const grilleW = carW * 0.048;
-      const grilleH = 0.070 * H;
-      // Chrome surround
-      ctx.fillStyle = '#C9D2DE';
-      ctx.beginPath();
-      ctx.roundRect(grilleX - 1.5, grilleTop - 2, grilleW + 3, grilleH + 4, 6);
-      ctx.fill();
-      // Dark grille interior
-      ctx.fillStyle = '#0B0E13';
-      ctx.beginPath();
-      ctx.roundRect(grilleX, grilleTop, grilleW, grilleH, 5);
-      ctx.fill();
-      // Horizontal chrome-satin slats (4)
-      ctx.strokeStyle = 'rgba(200, 212, 226, 0.8)';
-      ctx.lineWidth = 1.6;
-      for (let s = 0; s < 4; s++) {
-        const sy = grilleTop + ((s + 0.5) / 4) * grilleH;
-        ctx.beginPath();
-        ctx.moveTo(grilleX + 3, sy);
-        ctx.lineTo(grilleX + grilleW - 3, sy);
-        ctx.stroke();
-      }
-      // Empty center band where the star would sit (no emblem, no badge)
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-      ctx.fillRect(grilleX + grilleW * 0.40, grilleTop + 3, grilleW * 0.20, grilleH - 6);
-
-      // Elegant Lower Front Intake (wide, low, chrome-satin slats, right of the grille)
-      ctx.fillStyle = '#0A0D12';
-      ctx.beginPath();
-      ctx.roundRect(x0 + carW * 0.055, underPx - carW * 0.024, carW * 0.115, carW * 0.018, 3);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(200, 212, 226, 0.6)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.059, underPx - carW * 0.018);
-      ctx.lineTo(x0 + carW * 0.166, underPx - carW * 0.018);
-      ctx.moveTo(x0 + carW * 0.059, underPx - carW * 0.012);
-      ctx.lineTo(x0 + carW * 0.166, underPx - carW * 0.012);
-      ctx.stroke();
-
-      // Slim Chrome Lower Valance Trim (elegant, not an aggressive splitter blade)
-      ctx.fillStyle = 'rgba(200, 212, 226, 0.5)';
-      ctx.fillRect(x0 + carW * 0.05, underPx - carW * 0.006, carW * 0.13, 1.6);
-
-      // Rear Diffuser Panel with vertical fins
-      ctx.fillStyle = '#0B0E13';
-      ctx.beginPath();
-      ctx.moveTo(x1 - carW * 0.09, underPx);
-      ctx.lineTo(x1, underPx - carW * 0.052);
-      ctx.lineTo(x1, underPx);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#1E242E';
-      ctx.lineWidth = 1.1;
-      [0.925, 0.95, 0.975].forEach(function (u) {
-        ctx.beginPath();
-        ctx.moveTo(x0 + carW * u, underPx - carW * 0.038);
-        ctx.lineTo(x0 + carW * u, underPx - 1);
-        ctx.stroke();
-      });
-
-      // Dual Chrome Oval Exhaust Tips (integrated in the rear bumper)
-      [0.948, 0.974].forEach(function (u) {
-        const ex = x0 + carW * u;
-        const ey = underPx - carW * 0.012;
-        ctx.fillStyle = '#C8D2DF';
-        ctx.beginPath();
-        ctx.ellipse(ex, ey, carW * 0.013, carW * 0.008, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#0A0C10';
-        ctx.beginPath();
-        ctx.ellipse(ex, ey, carW * 0.009, carW * 0.005, 0, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Sleek Swept-Back LED Headlight (wraps the front corner, hugs the hood line)
-      const hlGrad = ctx.createLinearGradient(x0 + carW * 0.04, 0, x0 + carW * 0.16, 0);
-      hlGrad.addColorStop(0, '#F7FBFF');
-      hlGrad.addColorStop(0.55, '#C8DCFA');
-      hlGrad.addColorStop(1, 'rgba(180, 205, 240, 0.15)');
-      ctx.fillStyle = hlGrad;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.042, 0.614 * H);
-      ctx.lineTo(x0 + carW * 0.158, 0.590 * H);
-      ctx.lineTo(x0 + carW * 0.150, 0.606 * H);
-      ctx.lineTo(x0 + carW * 0.044, 0.640 * H);
-      ctx.closePath();
-      ctx.fill();
-      // Lens housing outline
-      ctx.strokeStyle = 'rgba(10, 13, 18, 0.45)';
-      ctx.lineWidth = 1.0;
-      ctx.stroke();
-      // Bright LED DRL line sweeping back from the grille corner
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.050, 0.614 * H);
-      ctx.lineTo(x0 + carW * 0.145, 0.594 * H);
-      ctx.stroke();
-      // Second DRL element (lower)
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.052, 0.624 * H);
-      ctx.lineTo(x0 + carW * 0.132, 0.604 * H);
-      ctx.stroke();
-
-      // Full-Width Rear Taillight Strip (slim, wrapping the tail edge)
-      ctx.fillStyle = '#D92626';
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.895, 0.512 * H);
-      ctx.lineTo(x1 + 2, 0.506 * H);
-      ctx.lineTo(x1 + 2, 0.522 * H);
-      ctx.lineTo(x0 + carW * 0.898, 0.528 * H);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.fillRect(x0 + carW * 0.90, 0.512 * H, carW * 0.085, 1.4);
-
-      // Door Shut Lines (4 doors, long rear doors: front leading, B-pillar, rear trailing)
-      ctx.strokeStyle = 'rgba(8, 10, 15, 0.68)';
-      ctx.lineWidth = 1.2;
-      // Front door leading shut line
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.36, 0.550 * H);
-      ctx.quadraticCurveTo(x0 + carW * 0.352, 0.640 * H, x0 + carW * 0.366, underPx - 2);
-      ctx.stroke();
-      // B-pillar shut line (front door trailing / rear door leading)
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.558, 0.546 * H);
-      ctx.quadraticCurveTo(x0 + carW * 0.564, 0.640 * H, x0 + carW * 0.556, underPx - 2);
-      ctx.stroke();
-      // Rear door trailing shut line (long rear door)
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.775, 0.544 * H);
-      ctx.quadraticCurveTo(x0 + carW * 0.782, 0.640 * H, x0 + carW * 0.768, underPx - 2);
-      ctx.stroke();
-
-      // Rocker sill strip between the wheel arches
-      ctx.fillStyle = 'rgba(8, 10, 14, 0.55)';
-      ctx.beginPath();
-      ctx.moveTo(frontWheelX + wheelR * 1.18, underPx - carW * 0.016);
-      ctx.lineTo(rearWheelX - wheelR * 1.18, underPx - carW * 0.016);
-      ctx.lineTo(rearWheelX - wheelR * 1.15, underPx);
-      ctx.lineTo(frontWheelX + wheelR * 1.15, underPx);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.restore(); // End body clip
-
-      // Crisp body outline stroke
-      traceBodyPath();
-      ctx.strokeStyle = '#0D1016';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      // Flared arch lips: thin highlight arcs just outside each wheel cutout
-      (function drawArchLips() {
-        const archR = wheelR * 1.13;
-        const archDy = clampN((underPx - wheelY) / archR, -0.4, 0.4);
-        const aRight = Math.asin(archDy);
-        const aLeft = Math.PI - aRight;
-        ctx.strokeStyle = 'rgba(220, 230, 245, 0.30)';
-        ctx.lineWidth = 2.0;
-        [frontWheelX, rearWheelX].forEach(function (wx) {
-          ctx.beginPath();
-          ctx.arc(wx, wheelY, archR + 2.5, aRight, aLeft, true);
-          ctx.stroke();
-        });
-      })();
-
-      // 3. Dark Tinted Glasshouse + Lighter Reflection Streaks + A/B/C Pillars
-      // Luxury sedan greenhouse: long hood, windscreen, formal flat roof, gentle rear window
-      function traceGlassPath() {
-        ctx.beginPath();
-        ctx.moveTo(x0 + carW * 0.36, 0.548 * H);
-        ctx.quadraticCurveTo(x0 + carW * 0.42, 0.458 * H, x0 + carW * 0.485, 0.408 * H);
-        ctx.lineTo(x0 + carW * 0.675, 0.410 * H);
-        ctx.quadraticCurveTo(x0 + carW * 0.735, 0.438 * H, x0 + carW * 0.795, 0.498 * H);
-        ctx.lineTo(x0 + carW * 0.36, 0.548 * H);
-        ctx.closePath();
-      }
-
-      const glassGrad = ctx.createLinearGradient(0, 0.41 * H, 0, 0.55 * H);
-      glassGrad.addColorStop(0, '#0E151E');
-      glassGrad.addColorStop(0.55, '#1A2433');
-      glassGrad.addColorStop(1, '#0B1017');
-
-      traceGlassPath();
-      ctx.fillStyle = glassGrad;
-      ctx.fill();
-
-      // Lighter diagonal glass reflection streaks (front + rear door glass)
-      ctx.save();
-      traceGlassPath();
-      ctx.clip();
-      ctx.fillStyle = 'rgba(215, 232, 255, 0.16)';
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.44, 0.406 * H);
-      ctx.lineTo(x0 + carW * 0.53, 0.406 * H);
-      ctx.lineTo(x0 + carW * 0.46, 0.550 * H);
-      ctx.lineTo(x0 + carW * 0.38, 0.550 * H);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(215, 232, 255, 0.10)';
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.61, 0.408 * H);
-      ctx.lineTo(x0 + carW * 0.66, 0.408 * H);
-      ctx.lineTo(x0 + carW * 0.60, 0.550 * H);
-      ctx.lineTo(x0 + carW * 0.56, 0.550 * H);
-      ctx.closePath();
-      ctx.fill();
-
-      // A-pillar divider (windscreen | front door glass)
-      ctx.strokeStyle = '#0A0D12';
-      ctx.lineWidth = carW * 0.012;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.44, 0.432 * H);
-      ctx.lineTo(x0 + carW * 0.425, 0.546 * H);
-      ctx.stroke();
-      // B-pillar divider (front door glass | rear door glass)
-      ctx.strokeStyle = '#0A0D12';
-      ctx.lineWidth = carW * 0.016;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.556, 0.410 * H);
-      ctx.lineTo(x0 + carW * 0.549, 0.548 * H);
-      ctx.stroke();
-      // C-pillar divider (rear door glass | rear window)
-      ctx.strokeStyle = '#0A0D12';
-      ctx.lineWidth = carW * 0.022;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.685, 0.410 * H);
-      ctx.lineTo(x0 + carW * 0.745, 0.496 * H);
-      ctx.stroke();
-      ctx.restore();
-
-      // Chrome-satin window trim surround (brighter, luxury)
-      traceGlassPath();
-      ctx.strokeStyle = 'rgba(200, 212, 226, 0.52)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // 4. Sport Side Mirror on a Stalk & Two Flush Door Handles
-      // Mirror stalk from the A-pillar base up to the mirror body
-      ctx.strokeStyle = '#0D1016';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(x0 + carW * 0.352, 0.546 * H);
-      ctx.lineTo(x0 + carW * 0.348, 0.522 * H);
-      ctx.stroke();
-      // Mirror body (body-colored cap, dark glass face)
-      ctx.fillStyle = '#2B3340';
-      ctx.strokeStyle = '#0D1016';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.roundRect(x0 + carW * 0.318, 0.512 * H, carW * 0.038, carW * 0.024, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(10, 13, 18, 0.85)';
-      ctx.beginPath();
-      ctx.roundRect(x0 + carW * 0.320, 0.514 * H, carW * 0.008, carW * 0.020, 2);
-      ctx.fill();
-
-      // Flush satin door handles (front + rear doors, long rear door)
-      ctx.fillStyle = '#8C97A8';
-      ctx.beginPath();
-      ctx.roundRect(x0 + carW * 0.505, 0.572 * H, carW * 0.042, carW * 0.011, 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.roundRect(x0 + carW * 0.695, 0.570 * H, carW * 0.042, carW * 0.011, 2);
-      ctx.fill();
-
-      // Fuel cap hint on the rear fender
-      ctx.strokeStyle = 'rgba(8, 10, 15, 0.5)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(x0 + carW * 0.845, 0.568 * H, carW * 0.011, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // 5. Recessed Dark Wheel Wells + Realistic Multi-Spoke Alloy Wheels
-      function drawWheel(wx) {
-        // Dark wheel well liner behind tire
-        ctx.fillStyle = '#080A0E';
-        ctx.beginPath();
-        ctx.arc(wx, wheelY, wheelR * 1.13, Math.PI, 0, false);
-        ctx.fill();
-
-        // Tire rubber outer ring
-        const tireGrad = ctx.createRadialGradient(wx, wheelY, wheelR * 0.65, wx, wheelY, wheelR);
-        tireGrad.addColorStop(0, '#14171D');
-        tireGrad.addColorStop(0.75, '#252A33');
-        tireGrad.addColorStop(1, '#101318');
-        ctx.fillStyle = tireGrad;
-        ctx.beginPath();
-        ctx.arc(wx, wheelY, wheelR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Large brake rotor & subtle caliper inside wheel barrel
-        ctx.fillStyle = '#141820';
-        ctx.beginPath();
-        ctx.arc(wx, wheelY, wheelR * 0.72, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#7A8391';
-        ctx.beginPath();
-        ctx.arc(wx, wheelY, wheelR * 0.52, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Subtle dark caliper (luxury sedan, not a performance car)
-        ctx.fillStyle = '#3A4150';
-        ctx.beginPath();
-        ctx.arc(wx, wheelY, wheelR * 0.49, -0.55, 0.45, false);
-        ctx.lineTo(wx + wheelR * 0.28, wheelY + wheelR * 0.14);
-        ctx.lineTo(wx + wheelR * 0.28, wheelY - wheelR * 0.16);
-        ctx.closePath();
-        ctx.fill();
-
-        // Dark multi-spoke alloy rim with silver accents (black wheels, silver lip)
-        ctx.save();
-        ctx.translate(wx, wheelY);
-        const wheelRot = phase * (speedKmh / 48);
-        ctx.rotate(wheelRot);
-
-        ctx.strokeStyle = '#2A2F38';
-        ctx.lineWidth = Math.max(1.5, wheelR * 0.085);
-        for (let s = 0; s < 10; s++) {
-          const ang = (s / 10) * Math.PI * 2;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(ang) * wheelR * 0.18, Math.sin(ang) * wheelR * 0.18);
-          ctx.lineTo(Math.cos(ang) * wheelR * 0.66, Math.sin(ang) * wheelR * 0.66);
-          ctx.stroke();
-        }
-
-        // Metallic silver rim lip
-        ctx.strokeStyle = '#E5ECF5';
-        ctx.lineWidth = Math.max(1.8, wheelR * 0.09);
-        ctx.beginPath();
-        ctx.arc(0, 0, wheelR * 0.68, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Dark hub cap with a silver ring (no brand emblem)
-        ctx.fillStyle = '#1E2229';
-        ctx.beginPath();
-        ctx.arc(0, 0, wheelR * 0.18, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#C8D2DF';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      drawWheel(frontWheelX);
-      drawWheel(rearWheelX);
-
-      ctx.restore();
-    }
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-
-type Mode = "velocity" | "pressure" | "streamlines";
-
-type Particle = {
-  off: number; // lane offset above the body (0.02..0.36)
-  x: number; // px position along the canvas
-  mul: number; // per-particle speed multiplier 0.85..1.15
-  seed: number; // random phase for the wake wobble
-  under: boolean; // underbody lane (hidden behind the silhouette)
-  cobalt: boolean; // cobalt streak vs slate streak (streamlines mode)
+type Sim = {
+  f: Float32Array;
+  fNext: Float32Array;
+  ux: Float32Array;
+  uy: Float32Array;
+  rho: Float32Array;
+  barrier: Uint8Array;
+  maskCanvas: HTMLCanvasElement;
+  maskCtx: CanvasRenderingContext2D;
+  fieldCanvas: HTMLCanvasElement;
+  fieldCtx: CanvasRenderingContext2D;
+  fieldImg: ImageData;
+  carImg: HTMLImageElement;
+  carReady: boolean;
+  mode: Mode;
+  speedKmh: number;
+  playing: boolean;
+  phase: number;
+  wheelAngle: number;
+  probe: { active: boolean; xn: number; yn: number; px: number; py: number };
+  dirty: boolean;
 };
+
+function createSim(): Sim {
+  const maskCanvas = document.createElement("canvas");
+  maskCanvas.width = NX;
+  maskCanvas.height = NY;
+  const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true })!;
+  const fieldCanvas = document.createElement("canvas");
+  fieldCanvas.width = NX;
+  fieldCanvas.height = NY;
+  const fieldCtx = fieldCanvas.getContext("2d")!;
+  const fieldImg = fieldCtx.createImageData(NX, NY);
+  const carImg = new Image();
+  return {
+    f: new Float32Array(9 * N),
+    fNext: new Float32Array(9 * N),
+    ux: new Float32Array(N),
+    uy: new Float32Array(N),
+    rho: new Float32Array(N),
+    barrier: new Uint8Array(N),
+    maskCanvas,
+    maskCtx,
+    fieldCanvas,
+    fieldCtx,
+    fieldImg,
+    carImg,
+    carReady: false,
+    mode: "velocity",
+    speedKmh: 110,
+    playing: true,
+    phase: 0,
+    wheelAngle: 0,
+    probe: { active: false, xn: 0.5, yn: 0.45, px: 0, py: 0 },
+    dirty: true,
+  };
+}
+
+function initFluid(sim: Sim): void {
+  for (let i = 0; i < N; i++) {
+    sim.rho[i] = 1.0;
+    sim.ux[i] = sim.barrier[i] ? 0.0 : U0;
+    sim.uy[i] = 0.0;
+    for (let k = 0; k < 9; k++) sim.f[k * N + i] = feq(k, 1.0, sim.ux[i], 0.0);
+  }
+}
+
+function stepLBM(sim: Sim): void {
+  const { f, fNext, ux, uy, rho, barrier } = sim;
+  // Collision
+  for (let y = 0; y < NY; y++) {
+    const row = y * NX;
+    for (let x = 0; x < NX; x++) {
+      const i = row + x;
+      if (barrier[i]) {
+        ux[i] = 0.0;
+        uy[i] = 0.0;
+        continue;
+      }
+      const f0 = f[i];
+      const f1 = f[N + i];
+      const f2 = f[2 * N + i];
+      const f3 = f[3 * N + i];
+      const f4 = f[4 * N + i];
+      const f5 = f[5 * N + i];
+      const f6 = f[6 * N + i];
+      const f7 = f[7 * N + i];
+      const f8 = f[8 * N + i];
+
+      let r = f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8;
+      if (r < 0.5 || r > 1.8) r = 1.0;
+      let vx = (f1 + f5 + f8 - (f3 + f6 + f7)) / r;
+      let vy = (f2 + f5 + f6 - (f4 + f7 + f8)) / r;
+
+      const sp2 = vx * vx + vy * vy;
+      if (sp2 > 0.09) {
+        const s = 0.3 / Math.sqrt(sp2);
+        vx *= s;
+        vy *= s;
+      }
+
+      rho[i] = r;
+      ux[i] = vx;
+      uy[i] = vy;
+
+      const u2 = vx * vx + vy * vy;
+      const c1 = 1.0 - 1.5 * u2;
+      const r49 = (4.0 / 9.0) * r;
+      const r19 = (1.0 / 9.0) * r;
+      const r136 = (1.0 / 36.0) * r;
+
+      f[i] = f0 + OMEGA * (r49 * c1 - f0);
+      f[N + i] = f1 + OMEGA * (r19 * (c1 + 3.0 * vx + 4.5 * vx * vx) - f1);
+      f[2 * N + i] = f2 + OMEGA * (r19 * (c1 + 3.0 * vy + 4.5 * vy * vy) - f2);
+      f[3 * N + i] = f3 + OMEGA * (r19 * (c1 - 3.0 * vx + 4.5 * vx * vx) - f3);
+      f[4 * N + i] = f4 + OMEGA * (r19 * (c1 - 3.0 * vy + 4.5 * vy * vy) - f4);
+
+      const v5 = vx + vy;
+      const v6 = -vx + vy;
+      f[5 * N + i] = f5 + OMEGA * (r136 * (c1 + 3.0 * v5 + 4.5 * v5 * v5) - f5);
+      f[6 * N + i] = f6 + OMEGA * (r136 * (c1 + 3.0 * v6 + 4.5 * v6 * v6) - f6);
+      f[7 * N + i] = f7 + OMEGA * (r136 * (c1 - 3.0 * v5 + 4.5 * v5 * v5) - f7);
+      f[8 * N + i] = f8 + OMEGA * (r136 * (c1 - 3.0 * v6 + 4.5 * v6 * v6) - f8);
+    }
+  }
+
+  // Streaming (with bounce-back on the barrier)
+  for (let y = 0; y < NY; y++) {
+    const row = y * NX;
+    for (let x = 0; x < NX; x++) {
+      const i = row + x;
+      if (barrier[i]) continue;
+      for (let k = 0; k < 9; k++) {
+        const nx = x + EX[k];
+        const ny = y + EY[k];
+        if (nx >= 0 && nx < NX && ny >= 0 && ny < NY) {
+          const ni = ny * NX + nx;
+          if (barrier[ni]) fNext[OPP[k] * N + i] = f[k * N + i];
+          else fNext[k * N + ni] = f[k * N + i];
+        }
+      }
+    }
+  }
+
+  const tmp = sim.f;
+  sim.f = sim.fNext;
+  sim.fNext = tmp;
+
+  // Inlet (uniform freestream) & open zero-gradient outlet
+  for (let y = 0; y < GROUND_ROW; y++) {
+    const iLeft = y * NX;
+    const iRight = y * NX + (NX - 1);
+    for (let k = 0; k < 9; k++) {
+      sim.f[k * N + iLeft] = feq(k, 1.0, U0, 0.0);
+      sim.f[k * N + iRight] = sim.f[k * N + (iRight - 1)];
+    }
+  }
+  // Open-sky far-field top boundary (prevents artificial 2D ceiling blockage)
+  for (let x = 0; x < NX; x++) {
+    for (let k = 0; k < 9; k++) {
+      sim.f[k * N + x] = feq(k, 1.0, U0, 0.0);
+    }
+  }
+  // Moving wind-tunnel road belt at the floor
+  const beltRow = (GROUND_ROW - 1) * NX;
+  for (let x = 1; x < NX - 1; x++) {
+    const iBelt = beltRow + x;
+    if (!sim.barrier[iBelt]) {
+      for (let k = 0; k < 9; k++) {
+        sim.f[k * N + iBelt] = feq(k, 1.0, U0, 0.0);
+      }
+    }
+  }
+}
+
+function getCarImageRect(W: number, H: number): { x: number; y: number; w: number; h: number; groundPx: number } {
+  const x0 = CAR_X0 * W;
+  const x1 = CAR_X1 * W;
+  const carW = x1 - x0;
+  const carH = carW / EQUUS_ASPECT;
+  const groundPx = GROUND_Y * H;
+  return { x: x0, y: groundPx - carH + 1, w: carW, h: carH, groundPx };
+}
+
+function rebuildCarBarrierAndWarmup(sim: Sim): void {
+  sim.barrier.fill(0);
+  for (let y = GROUND_ROW; y < NY; y++) {
+    const row = y * NX;
+    for (let x = 0; x < NX; x++) sim.barrier[row + x] = 1;
+  }
+
+  const m = getCarMetrics(NX, NY);
+  sim.maskCtx.clearRect(0, 0, NX, NY);
+  if (sim.carReady) {
+    const er = getCarImageRect(NX, NY);
+    sim.maskCtx.drawImage(sim.carImg, er.x, er.y, er.w, er.h);
+  } else {
+    sim.maskCtx.fillStyle = "#FFFFFF";
+    traceCarBodyPath(sim.maskCtx, NX, NY, true);
+    sim.maskCtx.fill();
+    [m.fx, m.rx].forEach(function (wx) {
+      sim.maskCtx.beginPath();
+      sim.maskCtx.arc(wx, m.wheelY, m.wheelR, 0, Math.PI * 2);
+      sim.maskCtx.fill();
+    });
+  }
+
+  const mData = sim.maskCtx.getImageData(0, 0, NX, NY).data;
+  for (let y = 0; y < GROUND_ROW; y++) {
+    for (let x = 0; x < NX; x++) {
+      const i = y * NX + x;
+      if (mData[i * 4 + 3] > 110) sim.barrier[i] = 1;
+    }
+  }
+
+  initFluid(sim);
+  for (let s = 0; s < 320; s++) stepLBM(sim);
+}
+
+function sampleLBMVelocity(
+  sim: Sim,
+  gx: number,
+  gy: number,
+): { vx: number; vy: number; r: number } {
+  const x = clampN(gx, 0, NX - 2);
+  const y = clampN(gy, 0, GROUND_ROW - 2);
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const i00 = y0 * NX + x0;
+  const i10 = i00 + 1;
+  const i01 = i00 + NX;
+  const i11 = i01 + 1;
+  const { ux, uy, rho } = sim;
+  return {
+    vx: (ux[i00] * (1 - fx) + ux[i10] * fx) * (1 - fy) + (ux[i01] * (1 - fx) + ux[i11] * fx) * fy,
+    vy: (uy[i00] * (1 - fx) + uy[i10] * fx) * (1 - fy) + (uy[i01] * (1 - fx) + uy[i11] * fx) * fy,
+    r: (rho[i00] * (1 - fx) + rho[i10] * fx) * (1 - fy) + (rho[i01] * (1 - fx) + rho[i11] * fx) * fy,
+  };
+}
+
+function renderField(sim: Sim, ctx: CanvasRenderingContext2D, W: number, H: number): void {
+  if (sim.mode === "streamlines") {
+    ctx.fillStyle = "#F6F8FB";
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#E5EBF3";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = 36; gx < W; gx += 36) {
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, H);
+    }
+    for (let gy = 36; gy < H; gy += 36) {
+      ctx.moveTo(0, gy);
+      ctx.lineTo(W, gy);
+    }
+    ctx.stroke();
+    return;
+  }
+
+  const data = sim.fieldImg.data;
+  const vInfMs = sim.speedKmh / 3.6;
+  const maxDispV = getMaxDisplayV(sim.speedKmh);
+
+  for (let y = 0; y < NY; y++) {
+    const row = y * NX;
+    for (let x = 0; x < NX; x++) {
+      const i = row + x;
+      const pIdx = i * 4;
+      if (y >= GROUND_ROW) {
+        data[pIdx] = 236;
+        data[pIdx + 1] = 240;
+        data[pIdx + 2] = 246;
+        data[pIdx + 3] = 255;
+        continue;
+      }
+      let rgb: RGB;
+      if (sim.mode === "velocity") {
+        const spd = Math.sqrt(sim.ux[i] * sim.ux[i] + sim.uy[i] * sim.uy[i]);
+        rgb = sampleStopRGB(((spd / U0) * vInfMs) / maxDispV, VEL_STOPS);
+      } else if (sim.mode === "pressure") {
+        const cp = (2.0 * (sim.rho[i] - 1.0)) / (3.0 * U0 * U0);
+        rgb = sampleStopRGB((cp + 1.0) / 2.0, PRES_STOPS);
+      } else {
+        const xm = x > 0 ? x - 1 : x;
+        const xp = x < NX - 1 ? x + 1 : x;
+        const ym = y > 0 ? y - 1 : y;
+        const yp = y < GROUND_ROW - 1 ? y + 1 : y;
+        const curl =
+          (sim.uy[row + xp] - sim.uy[row + xm]) -
+          (sim.ux[yp * NX + x] - sim.ux[ym * NX + x]);
+        rgb = sampleStopRGB(0.5 + curl * 11.5, VORT_STOPS);
+      }
+      const soften = sim.mode === "vorticity" ? 0.0 : 0.12;
+      data[pIdx] = Math.round(rgb[0] * (1 - soften) + 255 * soften);
+      data[pIdx + 1] = Math.round(rgb[1] * (1 - soften) + 255 * soften);
+      data[pIdx + 2] = Math.round(rgb[2] * (1 - soften) + 255 * soften);
+      data[pIdx + 3] = 255;
+    }
+  }
+  sim.fieldCtx.putImageData(sim.fieldImg, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(sim.fieldCanvas, 0, 0, W, H);
+  ctx.restore();
+}
+
+function renderLiveStreamlines(sim: Sim, ctx: CanvasRenderingContext2D, W: number, H: number): void {
+  const speedScale = sim.speedKmh / 110;
+  const dashLen = Math.round(30 + speedScale * 22);
+  const gapLen = 24;
+
+  // Non-uniform inlet seed heights: denser around hood, windshield, roof & underbody
+  const seedFracs = [0.08, 0.17, 0.26, 0.34, 0.42, 0.49, 0.55, 0.61, 0.66, 0.71, 0.76, 0.81, 0.86, 0.91, 0.96];
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  for (let s = 0; s < seedFracs.length; s++) {
+    let gx = 2.0;
+    let gy = 4.0 + seedFracs[s] * (GROUND_ROW - 8.0);
+    const pts: [number, number][] = [];
+
+    for (let step = 0; step < 260; step++) {
+      pts.push([(gx / (NX - 1)) * W, (gy / (NY - 1)) * H]);
+      const v1 = sampleLBMVelocity(sim, gx, gy);
+      const sp1 = Math.sqrt(v1.vx * v1.vx + v1.vy * v1.vy);
+      if (sp1 < 0.0018) break;
+      const ds = 1.35 / Math.max(0.024, sp1);
+      const v2 = sampleLBMVelocity(sim, gx + 0.5 * v1.vx * ds, gy + 0.5 * v1.vy * ds);
+      gx += v2.vx * ds;
+      gy += v2.vy * ds;
+      if (gx >= NX - 1.5 || gx < 0 || gy <= 1 || gy >= GROUND_ROW - 1) break;
+      if (sim.barrier[Math.floor(gy) * NX + Math.floor(gx)]) break;
+    }
+
+    if (pts.length < 4) continue;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+      else ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+
+    if (sim.mode === "streamlines") {
+      ctx.strokeStyle = "rgba(36, 84, 216, 0.72)";
+      ctx.lineWidth = 1.65;
+      ctx.setLineDash([]);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#123194";
+      ctx.lineWidth = 2.1;
+      ctx.setLineDash([dashLen, gapLen * 2.2]);
+      ctx.lineDashOffset = -(sim.phase * 58 + s * 17);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = sim.mode === "vorticity" ? "rgba(255, 255, 255, 0.34)" : "rgba(20, 24, 32, 0.28)";
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([]);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.62)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([dashLen, gapLen * 3.0]);
+      ctx.lineDashOffset = -(sim.phase * 64 + s * 19);
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/**
+ * Draw the Equus Bass 770 render over the live field. The wheels spin
+ * with speed (the image is re-drawn rotated inside each wheel clip).
+ * If the image has not loaded yet, a simple dark silhouette from the
+ * same body profile is drawn instead, so the hero never shows an empty
+ * field; the image is a data URI and loads essentially immediately.
+ */
+function renderCar(
+  sim: Sim,
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+): void {
+  const er = getCarImageRect(W, H);
+
+  ctx.save();
+
+  // Ground datum line & deep soft underbody contact shadow
+  ctx.strokeStyle = "rgba(20, 24, 32, 0.36)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.03, er.groundPx);
+  ctx.lineTo(W * 0.97, er.groundPx);
+  ctx.stroke();
+
+  const sg = ctx.createRadialGradient(
+    er.x + er.w * 0.5,
+    er.groundPx,
+    er.w * 0.08,
+    er.x + er.w * 0.5,
+    er.groundPx,
+    er.w * 0.5,
+  );
+  sg.addColorStop(0, "rgba(6, 10, 16, 0.62)");
+  sg.addColorStop(0.72, "rgba(6, 10, 16, 0.26)");
+  sg.addColorStop(1, "rgba(6, 10, 16, 0.0)");
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.ellipse(er.x + er.w * 0.5, er.groundPx + 1, er.w * 0.5, er.h * 0.09, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (sim.carReady) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(sim.carImg, er.x, er.y, er.w, er.h);
+
+    // Spin the alloy wheels counter-clockwise proportional to live speed
+    const blurAlpha = sim.playing ? clampN((sim.speedKmh - 75) / 260, 0, 0.24) : 0;
+    EQUUS_WHEELS.forEach(function (wh) {
+      const wx = er.x + wh.cx * er.w;
+      const wy = er.y + wh.cy * er.h;
+      const r = EQUUS_RIM_R * er.w;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(wx, wy, r, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.translate(wx, wy);
+      ctx.rotate(-sim.wheelAngle);
+      ctx.drawImage(sim.carImg, er.x - wx, er.y - wy, er.w, er.h);
+
+      if (blurAlpha > 0.01) {
+        ctx.strokeStyle = "rgba(220, 232, 248, " + blurAlpha.toFixed(3) + ")";
+        ctx.lineWidth = Math.max(1.5, r * 0.16);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.68, 0.2, 1.35);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.68, Math.PI + 0.2, Math.PI + 1.35);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  } else {
+    // Image not ready yet: simple dark silhouette from the same profile.
+    const m = getCarMetrics(W, H);
+    ctx.fillStyle = "#23272F";
+    traceCarBodyPath(ctx, W, H, true);
+    ctx.fill();
+    [m.fx, m.rx].forEach(function (wx) {
+      ctx.fillStyle = "#101318";
+      ctx.beginPath();
+      ctx.arc(wx, m.wheelY, m.wheelR, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Probe crosshair
+  if (sim.probe.active) {
+    const cx = sim.probe.xn * W;
+    const cy = sim.probe.yn * H;
+    ctx.strokeStyle = sim.mode === "vorticity" ? "#FFFFFF" : "#141820";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.moveTo(cx - 12, cy);
+    ctx.lineTo(cx - 3, cy);
+    ctx.moveTo(cx + 3, cy);
+    ctx.lineTo(cx + 12, cy);
+    ctx.moveTo(cx, cy - 12);
+    ctx.lineTo(cx, cy - 3);
+    ctx.moveTo(cx, cy + 3);
+    ctx.lineTo(cx, cy + 12);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
 
 export default function VelocityField({
   liveCd,
@@ -858,98 +747,60 @@ export default function VelocityField({
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hudRef = useRef<HTMLSpanElement | null>(null);
   const reduced = usePrefersReducedMotion();
   const [mode, setMode] = useState<Mode>("velocity");
   const [speedKmh, setSpeedKmh] = useState(110);
   const [playing, setPlaying] = useState(!reduced);
-  const [hud, setHud] = useState("PROBE x/L 0.50 · Cp -0.18 · P_aero 9.81 kW");
-  const stateRef = useRef({
-    time: 0,
-    speedKmh: 110,
-    mode: "velocity" as Mode,
-    playing: !reduced,
-    dirty: true,
-    pointer: { x: 0.52, y: 0.55, active: false },
-    particles: [] as Particle[],
-    liveCd: 0.2557,
-    liveArea: 2.1966,
-    contourKey: "",
-    contour: null as HTMLCanvasElement | null,
-  });
-  const updateHudRef = useRef(() => {});
+  const simRef = useRef<Sim | null>(null);
   const drawRef = useRef(() => {});
-  stateRef.current.speedKmh = speedKmh;
-  stateRef.current.mode = mode;
-  stateRef.current.playing = playing;
-  stateRef.current.liveCd = liveCd;
-  stateRef.current.liveArea = liveArea;
+  const updateHudRef = useRef(() => {});
 
-  // Redraw the static frame when the mode or speed changes while paused.
-  useEffect(() => {
-    stateRef.current.dirty = true;
-  }, [mode, speedKmh]);
+  // Live Cd/area from the geometry state, read by the probe HUD.
+  const liveRef = useRef({ liveCd, liveArea });
+  liveRef.current = { liveCd, liveArea };
 
   useEffect(() => {
     const stage = stageRef.current;
     const canvas = canvasRef.current;
     if (!stage || !canvas) return;
 
+    const sim = createSim();
+    sim.mode = mode;
+    sim.speedKmh = speedKmh;
+    sim.playing = !reduced;
+    simRef.current = sim;
+
     const updateHud = () => {
-      const s = stateRef.current;
-      const vMs = s.speedKmh / 3.6;
-      const pKw = (0.5 * 1.225 * s.liveCd * s.liveArea * Math.pow(vMs, 3)) / 1000;
-      const xNorm = s.pointer.active
-        ? Math.max(0, Math.min(1, (s.pointer.x - 0.18) / 0.64))
-        : 0.5;
-      const cp = s.pointer.active
-        ? 0.45 * Math.cos(xNorm * Math.PI * 2) - 0.22
-        : -0.18;
-      setHud(
-        `PROBE x/L ${xNorm.toFixed(2)} · Cp ${cp >= 0 ? "+" : ""}${cp.toFixed(2)} · P_aero ${pKw.toFixed(2)} kW`,
-      );
+      const el = hudRef.current;
+      if (!el) return;
+      const { liveCd: cd, liveArea: area } = liveRef.current;
+      const vInfMs = sim.speedKmh / 3.6;
+      const pKw = (0.5 * AIR_RHO * cd * area * Math.pow(vInfMs, 3)) / 1000;
+      const xn = sim.probe.active ? sim.probe.xn : 0.45;
+      const yn = sim.probe.active ? sim.probe.yn : 0.47;
+      const xOverL = clampN((xn - CAR_X0) / (CAR_X1 - CAR_X0), 0, 1);
+
+      const s = sampleLBMVelocity(sim, xn * (NX - 1), yn * (NY - 1));
+      const spdMs = (Math.sqrt(s.vx * s.vx + s.vy * s.vy) / U0) * vInfMs;
+      const cp = clampN((2.0 * (s.r - 1.0)) / (3.0 * U0 * U0), -1.2, 1.05);
+      const cpStr = (cp >= 0 ? "+" : "") + cp.toFixed(2);
+
+      el.textContent =
+        "PROBE x/L " +
+        xOverL.toFixed(2) +
+        " · V " +
+        spdMs.toFixed(1) +
+        " m/s · Cp " +
+        cpStr +
+        " · P_aero " +
+        pKw.toFixed(2) +
+        " kW";
     };
     updateHudRef.current = updateHud;
 
-    const initParticles = (W: number) => {
-      const count = W < 480 ? 120 : 230;
-      const parts: Particle[] = [];
-      for (let i = 0; i < count; i++) {
-        const under = Math.random() < 0.12;
-        const off = under ? 0 : 0.02 + Math.pow(Math.random(), 1.6) * 0.34;
-        parts.push({
-          off,
-          x: -24 + Math.random() * (W + 48),
-          mul: 0.85 + Math.random() * 0.3,
-          seed: Math.random(),
-          under,
-          cobalt: Math.random() < 0.55,
-        });
-      }
-      stateRef.current.particles = parts;
-    };
-
-    const renderContour = (off: HTMLCanvasElement, W: number, H: number, m: Mode) => {
-      const octx = off.getContext("2d");
-      if (!octx) return;
-      const cell = 4;
-      for (let y = 0; y < H; y += cell) {
-        for (let x = 0; x < W; x += cell) {
-          const xn = (x + cell / 2) / W;
-          const yn = (y + cell / 2) / H;
-          let c: RGB;
-          if (m === "velocity") {
-            c = mixWhite(jet(contourT(velocityFactor(xn, yn))), 0.15);
-          } else {
-            c = mixWhite(cpColor(cpField(xn, yn)), 0.35);
-          }
-          octx.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
-          octx.fillRect(x, y, cell + 0.5, cell + 0.5);
-        }
-      }
-    };
-
     const draw = () => {
-      const r = canvas.getBoundingClientRect();
+      const r = stage.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.round(r.width * dpr);
@@ -957,200 +808,135 @@ export default function VelocityField({
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
-        initParticles(r.width);
-        stateRef.current.contourKey = "";
       }
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       ctx.save();
       ctx.scale(dpr, dpr);
-      const W = r.width;
-      const H = r.height;
-      const groundY = H * 0.8;
-      const s = stateRef.current;
-      const t = s.time;
-      const pointer = s.pointer;
-
-      if (s.mode === "streamlines") {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, W, H);
-        // Drafting coordinate grid
-        ctx.strokeStyle = "#EFF2F6";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let gx = 32; gx < W; gx += 32) {
-          ctx.moveTo(gx, 0);
-          ctx.lineTo(gx, H);
-        }
-        for (let gy = 32; gy < H; gy += 32) {
-          ctx.moveTo(0, gy);
-          ctx.lineTo(W, gy);
-        }
-        ctx.stroke();
-      } else {
-        // Velocity / pressure contour, cached per mode + size.
-        const key = `${s.mode}|${Math.round(W)}|${Math.round(H)}`;
-        if (s.contourKey !== key || !s.contour) {
-          if (!s.contour) s.contour = document.createElement("canvas");
-          s.contour.width = Math.round(W);
-          s.contour.height = Math.round(H);
-          renderContour(s.contour, W, H, s.mode);
-          s.contourKey = key;
-        }
-        ctx.drawImage(s.contour, 0, 0, W, H);
-      }
-
-      // Flow streaks: each particle is a streak along its streamline,
-      // colored by the field at its position (velocity / Cp) or plain
-      // cobalt/slate in streamlines mode.
-      const vBase = (W / 2.6) * (s.speedKmh / 110);
-      ctx.lineCap = "round";
-      for (const p of s.particles) {
-        const xn = p.x / W;
-        let yn: number;
-        if (p.under) {
-          yn = 0.8 - 0.028 - p.seed * 0.012;
-        } else {
-          yn = streamlineY(Math.max(0.02, Math.min(0.98, xn)), p.off);
-          if (xn > 0.82) {
-            const d = Math.min(1, (xn - 0.82) / 0.16);
-            yn += Math.sin(xn * 26 - t * 2.4 + p.seed * Math.PI * 2) * 0.016 * d;
-          }
-        }
-        const py = Math.max(10, Math.min(groundY - 4, yn * H));
-        const f = velocityFactor(Math.max(0, Math.min(1, xn)), yn);
-        const vx = vBase * Math.max(0.35, f) * p.mul;
-        const trail = Math.max(6, Math.min(52, vx * 0.085));
-        const near = p.under ? 0.5 : Math.max(0, 1 - p.off / 0.36);
-        const alpha = 0.3 + near * 0.55;
-        if (s.mode === "velocity") {
-          // White streamlines over the rainbow contour, like the
-          // reference (thin white flow lines on a blue field).
-          ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
-        } else if (s.mode === "pressure") {
-          ctx.strokeStyle = rgba(cpColor(cpField(Math.max(0, Math.min(1, xn)), yn)), alpha);
-        } else {
-          ctx.strokeStyle = p.cobalt
-            ? `rgba(29, 78, 216, ${alpha.toFixed(2)})`
-            : `rgba(120, 134, 155, ${(alpha * 0.8).toFixed(2)})`;
-        }
-        ctx.lineWidth = 1.1 + near * 1.3;
-        ctx.beginPath();
-        ctx.moveTo(p.x - trail, py);
-        ctx.lineTo(p.x, py);
-        ctx.stroke();
-      }
-
-      // Detailed de-logoed luxury sedan, drawn over the flow (it draws its
-      // own ground datum and contact shadow). It occludes the streamlines
-      // behind it, as a solid body does. The wheel spokes rotate with the
-      // animation phase.
-      drawSedan(ctx, W, H, t, s.speedKmh);
-
-      // Precision cursor probe reticle when hovering inside the scope
-      if (pointer.active) {
-        const cx = pointer.x * W;
-        const cy = pointer.y * H;
-        ctx.strokeStyle = s.mode === "streamlines" ? "#1D4ED8" : "#FFFFFF";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-        ctx.moveTo(cx - 14, cy);
-        ctx.lineTo(cx - 4, cy);
-        ctx.moveTo(cx + 4, cy);
-        ctx.lineTo(cx + 14, cy);
-        ctx.moveTo(cx, cy - 14);
-        ctx.lineTo(cx, cy - 4);
-        ctx.moveTo(cx, cy + 4);
-        ctx.lineTo(cx, cy + 14);
-        ctx.stroke();
-      }
-
+      renderField(sim, ctx, r.width, r.height);
+      renderLiveStreamlines(sim, ctx, r.width, r.height);
+      renderCar(sim, ctx, r.width, r.height);
       ctx.restore();
     };
     drawRef.current = draw;
 
+    // Car image: rebuild the barrier (and redraw) as soon as it loads.
+    sim.carImg.onload = () => {
+      sim.carReady = true;
+      rebuildCarBarrierAndWarmup(sim);
+      updateHud();
+      draw();
+    };
+    sim.carImg.src = EQUUS_IMG_URI;
+
+    rebuildCarBarrierAndWarmup(sim);
+    updateHud();
+    draw();
+
     const onMove = (e: PointerEvent) => {
       const r = stage.getBoundingClientRect();
-      stateRef.current.pointer.x = (e.clientX - r.left) / r.width;
-      stateRef.current.pointer.y = (e.clientY - r.top) / r.height;
-      stateRef.current.pointer.active = true;
-      stateRef.current.dirty = true;
+      sim.probe.active = true;
+      sim.probe.px = e.clientX - r.left;
+      sim.probe.py = e.clientY - r.top;
+      sim.probe.xn = clampN(sim.probe.px / r.width, 0, 1);
+      sim.probe.yn = clampN(sim.probe.py / r.height, 0, 1);
       updateHud();
+      if (!sim.playing) draw();
     };
     const onLeave = () => {
-      stateRef.current.pointer.active = false;
-      stateRef.current.dirty = true;
+      sim.probe.active = false;
       updateHud();
+      if (!sim.playing) draw();
     };
     stage.addEventListener("pointermove", onMove);
     stage.addEventListener("pointerleave", onLeave);
 
     const onResize = () => {
-      stateRef.current.dirty = true;
-      drawRef.current();
+      draw();
     };
     window.addEventListener("resize", onResize);
-    draw();
 
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const s = stateRef.current;
-      if (s.playing) {
-        s.time += dt;
-        const r = canvas.getBoundingClientRect();
-        const W = r.width || 1;
-        const vBase = (W / 2.6) * (s.speedKmh / 110);
-        for (const p of s.particles) {
-          const xn = p.x / W;
-          const yn = p.under
-            ? 0.77
-            : streamlineY(Math.max(0.02, Math.min(0.98, xn)), p.off);
-          const f = velocityFactor(Math.max(0, Math.min(1, xn)), yn);
-          p.x += vBase * Math.max(0.35, f) * p.mul * dt;
-          if (p.x > W + 24) {
-            p.x = -24 - Math.random() * 40;
-            p.under = Math.random() < 0.12;
-            p.off = p.under ? 0 : 0.02 + Math.pow(Math.random(), 1.6) * 0.34;
-            p.seed = Math.random();
-            p.cobalt = Math.random() < 0.55;
-          }
-        }
-        drawRef.current();
-      } else if (s.dirty) {
-        drawRef.current();
-        s.dirty = false;
+      if (sim.playing) {
+        // The solver itself responds to speed: more LBM substeps per
+        // frame at higher km/h, so the flow visibly speeds up.
+        const substeps = Math.max(3, Math.round((sim.speedKmh / 110) * 5));
+        for (let s = 0; s < substeps; s++) stepLBM(sim);
+        sim.phase += dt * (sim.speedKmh / 62);
+        sim.wheelAngle = (sim.wheelAngle + dt * (sim.speedKmh / 110) * 14.5) % (Math.PI * 2);
+        draw();
+        if (sim.probe.active) updateHud();
+      } else if (sim.dirty) {
+        draw();
+        sim.dirty = false;
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
+
     return () => {
       cancelAnimationFrame(raf);
       stage.removeEventListener("pointermove", onMove);
       stage.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("resize", onResize);
+      simRef.current = null;
     };
+    // Mount once: the loop reads mode/speed/playing from the sim object,
+    // which the component body keeps in sync below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reduced]);
 
-  // Keep the HUD in sync when the live Cd/area or the speed changes.
+  // Keep the sim in sync with React state (mode, speed, playing).
+  const sim = simRef.current;
+  if (sim) {
+    if (sim.mode !== mode) {
+      sim.mode = mode;
+      sim.dirty = true;
+    }
+    if (sim.speedKmh !== speedKmh) {
+      sim.speedKmh = speedKmh;
+      sim.dirty = true;
+    }
+    if (sim.playing !== playing) {
+      sim.playing = playing;
+      sim.dirty = true;
+    }
+  }
+
+  // Redraw a static frame when paused and the mode or speed changes.
+  useEffect(() => {
+    const s = simRef.current;
+    if (s) {
+      s.dirty = true;
+      if (!s.playing) drawRef.current();
+    }
+    updateHudRef.current();
+  }, [mode, speedKmh]);
+
+  // Keep the HUD in sync when the live Cd/area changes.
   useEffect(() => {
     updateHudRef.current();
-  }, [liveCd, liveArea, speedKmh]);
+  }, [liveCd, liveArea]);
 
   const pickSpeed = (v: number) => {
     setSpeedKmh(v);
-    stateRef.current.speedKmh = v;
     updateHudRef.current();
   };
 
-  const vMs = speedKmh / 3.6;
-  // Colorbar max: 1.31 × freestream, rounded to the nearest 5 m/s —
-  // 40 m/s at the default 110 km/h, matching the reference.
-  const vMax = Math.round((COLORBAR_FACTOR * vMs) / 5) * 5;
-  const velTicks = [vMax, vMax * 0.75, vMax * 0.5, vMax * 0.25, 0];
+  const maxV = getMaxDisplayV(speedKmh);
+  const velTicks = [maxV, Math.round(maxV * 0.75), Math.round(maxV * 0.5), Math.round(maxV * 0.25), 0];
+  const colorbar =
+    mode === "velocity"
+      ? { title: "Velocity (m/s)", gradient: VEL_GRADIENT, ticks: velTicks.map(String) }
+      : mode === "pressure"
+        ? { title: "Cp · illustrative", gradient: PRES_GRADIENT, ticks: ["+1.0", "+0.5", "0.0", "-0.5", "-1.0"] }
+        : mode === "vorticity"
+          ? { title: "Vorticity (1/s)", gradient: VORT_GRADIENT, ticks: ["+CW", "+", "0", "-", "-CCW"] }
+          : null;
 
   return (
     <div className="field-frame">
@@ -1162,6 +948,7 @@ export default function VelocityField({
               [
                 ["velocity", "Velocity"],
                 ["pressure", "Pressure"],
+                ["vorticity", "Vorticity"],
                 ["streamlines", "Streamlines"],
               ] as [Mode, string][]
             ).map(([m, label]) => (
@@ -1194,31 +981,25 @@ export default function VelocityField({
       <div className="field-stage" ref={stageRef}>
         <canvas
           ref={canvasRef}
-          aria-label="Animated CFD-style flow visualization streaming over a luxury sedan; move the cursor to probe the flow"
+          aria-label="Real-time 2D Lattice-Boltzmann flow over a car; move the cursor to probe the flow"
         />
-        {mode !== "streamlines" && (
+        {colorbar && (
           <div
             className="absolute right-3 top-3 flex flex-col items-end gap-1 rounded-md bg-white/85 px-2 py-2"
             aria-hidden="true"
           >
             <span className="font-mono text-[9px] tracking-wide text-ink-3">
-              {mode === "velocity" ? "Velocity (m/s)" : "Cp · illustrative"}
+              {colorbar.title}
             </span>
             <div className="flex gap-1.5">
               <div className="flex flex-col justify-between py-0.5 text-right font-mono text-[9px] leading-none text-ink-3">
-                {mode === "velocity" ? (
-                  velTicks.map((tv) => <span key={tv}>{Math.round(tv)}</span>)
-                ) : (
-                  <>
-                    <span>+1.0</span>
-                    <span>0</span>
-                    <span>−0.7</span>
-                  </>
-                )}
+                {colorbar.ticks.map((t) => (
+                  <span key={t}>{t}</span>
+                ))}
               </div>
               <div
                 className="h-[120px] w-[10px] rounded-[2px]"
-                style={{ background: mode === "velocity" ? JET_GRADIENT : CP_GRADIENT }}
+                style={{ background: colorbar.gradient }}
               />
             </div>
           </div>
@@ -1252,10 +1033,11 @@ export default function VelocityField({
           </span>
         </div>
         <div className="flex w-full flex-wrap justify-between gap-x-4 gap-y-1">
-          <span>{hud}</span>
+          <span ref={hudRef}>PROBE x/L 0.45 · V 30.6 m/s · Cp -0.18 · P_aero 9.81 kW</span>
           <span>
-            Sample F_S_WWC_WM_520 · move cursor to probe · schematic visualization, not
-            CFD data
+            Sample F_S_WWC_WM_520 · move cursor to probe · 3D model: 2015 Equus Bass 770
+            (Ddiaz Design, CC-BY-NC-SA-4.0) · 2D LBM · schematic visualization, not CFD
+            data
           </span>
         </div>
       </div>
