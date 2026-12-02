@@ -8,30 +8,24 @@ export const SECTIONS = [
 ];
 
 export function Mark({ className = "" }: { className?: string }) {
-  // The AeroSurrogate swoosh mark: two curved strokes, the light stroke in
-  // currentColor (ink on the light header) and the cobalt stroke kept.
-  // Reads at 18 px.
+  // The chosen AeroSurrogate logo (Gemini swoosh): dark rounded tile with
+  // a cream swoosh and a red swoosh, matching favicon.svg. The red stays:
+  // it is part of the logo the user chose. Reads at 18 px.
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="#15161a" />
       <path
-        d="M2 15C8 15 11 9 17.5 9C23 9 25 14 30 14"
+        d="M3 20C9 12 16 10 29 14"
         fill="none"
-        stroke="#1D4ED8"
-        strokeWidth="3.2"
+        stroke="#F4F1EA"
+        strokeWidth="3.6"
         strokeLinecap="round"
       />
       <path
-        d="M2 21C8.5 21 11.5 16 17.5 16C23 16 25 20 30 20"
+        d="M4 24C12 24 16 12 28 10"
         fill="none"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M2 26.5H30"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.8"
+        stroke="#D9300F"
+        strokeWidth="3.6"
         strokeLinecap="round"
       />
     </svg>

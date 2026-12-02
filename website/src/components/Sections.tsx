@@ -14,17 +14,20 @@ export const SECTIONS = [
 /* ------------------------------------------------------------------ mark */
 
 export function Mark({ className = "" }: { className?: string }) {
+  // The chosen AeroSurrogate logo (Gemini swoosh): dark rounded tile with
+  // a cream swoosh and a red swoosh, matching favicon.svg.
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden="true" fill="none">
+      <rect width="32" height="32" rx="7" fill="#15161a" />
       <path
         d="M3 20C9 12 16 10 29 14"
-        stroke="currentColor"
+        stroke="#F4F1EA"
         strokeWidth="3.6"
         strokeLinecap="round"
       />
       <path
         d="M4 24C12 24 16 12 28 10"
-        stroke="#d9300f"
+        stroke="#D9300F"
         strokeWidth="3.6"
         strokeLinecap="round"
       />
