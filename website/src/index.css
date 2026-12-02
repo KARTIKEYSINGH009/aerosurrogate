@@ -548,7 +548,11 @@ html.has-js main > section:not(.is-in) {
 
 .field-stage {
   position: relative;
-  aspect-ratio: 16 / 10;
+  /* Must match the LBM lattice aspect (280x140 = 2:1). The field canvas
+     is the lattice scaled to fill this stage, while the car image is
+     drawn from its own aspect, so any other ratio makes the barrier
+     render taller than the car and leaves a gap above the roofline. */
+  aspect-ratio: 2 / 1;
   width: 100%;
   background-color: var(--bg-surface);
   cursor: crosshair;
