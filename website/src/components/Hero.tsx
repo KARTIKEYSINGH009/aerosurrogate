@@ -7,7 +7,7 @@ const KPIS = [
   { v: "4,051", k: "Designs" },
 ];
 
-export function Hero({ liveCd, liveArea }: { liveCd: number; liveArea: number }) {
+export function Hero() {
   return (
     <section id="top" className="hero">
       <div className="wrap hero-grid">
@@ -42,7 +42,7 @@ export function Hero({ liveCd, liveArea }: { liveCd: number; liveArea: number })
         </div>
 
         <div className="min-w-0">
-          <VelocityField liveCd={liveCd} liveArea={liveArea} />
+          <VelocityField />
         </div>
       </div>
     </section>

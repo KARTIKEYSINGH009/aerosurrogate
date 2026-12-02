@@ -58,7 +58,7 @@ export default function App() {
       </a>
       <TopBar />
       <main>
-        <Hero liveCd={pred.cd} liveArea={pred.frontalArea} />
+        <Hero />
         <Ticker />
         <Architecture />
         <Console params={params} onParamsChange={setParams} />

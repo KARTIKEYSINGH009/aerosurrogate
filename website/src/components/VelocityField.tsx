@@ -6,6 +6,18 @@ import {
   EQUUS_RIM_R,
   EQUUS_ASPECT,
 } from "@/lib/equusCarImage";
+import {
+  SEDAN_IMG_URI,
+  SEDAN_WHEELS,
+  SEDAN_RIM_R,
+  SEDAN_ASPECT,
+} from "@/lib/sedanCarImage";
+import {
+  WAGON_IMG_URI,
+  WAGON_WHEELS,
+  WAGON_RIM_R,
+  WAGON_ASPECT,
+} from "@/lib/wagonCarImage";
 
 /**
  * Hero real-time 2D Lattice-Boltzmann (D2Q9) flow visualization, ported
@@ -14,9 +26,12 @@ import {
  * A genuine fluid simulation runs live in the browser: a 280x140 D2Q9
  * lattice with BGK collision, bounce-back on the car silhouette, a
  * uniform inlet, an open outlet, an open-sky top boundary, and a moving
- * road belt at the floor. The car is the 2015 Equus Bass 770 render
- * (Ddiaz Design, CC-BY-NC-SA-4.0); its silhouette is rasterized into
- * the LBM barrier mask, and the render is drawn over the live field
+ * road belt at the floor. Three cars are available from the car selector
+ * pills, exactly as in the standalone file: the 2015 Equus Bass 770
+ * fastback (Ddiaz Design, CC-BY-NC-SA-4.0), the Generic Sedan Car
+ * notchback (Márcio Meireles, CC-BY-4.0), and the Subaru Legacy Wagon
+ * estateback (dmas, CC-BY-4.0). Each car's silhouette is rasterized
+ * into the LBM barrier mask, and the render is drawn over the live field
  * with wheels that spin with speed.
  *
  * Four modes of the same solver output (tabs at the top):
@@ -32,15 +47,19 @@ import {
  *
  * This is a flow VISUALIZATION, not a CFD result and not a wind tunnel
  * measurement. The probe HUD samples the live LBM field: P_aero is the
- * closed form P = 1/2 rho Cd A v^3 with the LIVE Cd and area from the
- * geometry state, and Cp is a probe-local coefficient from the solver
- * density, not a measured pressure tap.
+ * closed form P = 1/2 rho Cd A v^3 with the SELECTED car's Cd and area
+ * from the standalone file, and Cp is a probe-local coefficient from
+ * the solver density, not a measured pressure tap. The Cd chip shows
+ * the selected car's Cd (0.2557 fastback, 0.2460 notchback, 0.2720
+ * estateback), exactly as the standalone file does.
  *
  * Controls: play/pause starts and stops the animation; the speed slider
  * (60-160 km/h) and the speed dropdown drive the solver itself (more
  * LBM substeps per frame at higher speed, so the flow visibly responds)
- * and the probe HUD values. The Cd chip shows the LIVE Cd from the
- * geometry state. Animation pauses under prefers-reduced-motion.
+ * and the probe HUD values; the car pills switch the car, which rebuilds
+ * the LBM barrier for the new body and updates the Cd chip, the car-bar
+ * note, and the footer disclaimer. Animation pauses under
+ * prefers-reduced-motion.
  */
 
 // ---------------------------------------------------------------------------
@@ -61,16 +80,92 @@ const EY = new Int8Array([0, 0, 1, 0, -1, 1, 1, -1, -1]);
 const WT = new Float32Array([4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36]);
 const OPP = new Uint8Array([0, 3, 4, 1, 2, 7, 8, 5, 6]);
 
-// Fastback (2015 Equus Bass 770) — the hero's sample F_S_WWC_WM_520.
-// Cd and area below are the file's own values for reference; the Cd chip
-// and probe P_aero always use the LIVE Cd/area from the geometry state.
-const CAR_X0 = 0.16;
-const CAR_X1 = 0.7;
-const CAR_FRONT_AXLE = 0.215;
-const CAR_REAR_AXLE = 0.795;
-const CAR_WHEEL_FRAC = 0.078;
-const CAR_CD = 0.2557;
-const CAR_AREA = 2.1966;
+// The three cars from the standalone LBM file, exactly as it defines them.
+// Each car has its own Cd, area, note, disclaimer, body profile, and image.
+// The Cd chip and the probe P_aero use the SELECTED car's Cd and area,
+// exactly as the standalone file does (not the live geometry model).
+type CarKey = "fastback" | "notchback" | "estateback";
+
+type CarDef = {
+  label: string;
+  cd: number;
+  area: number;
+  subLabel: string;
+  note: string;
+  disclaimer: string;
+  x0: number;
+  x1: number;
+  frontAxle: number;
+  rearAxle: number;
+  wheelFrac: number;
+  doors: number;
+  imgUri: string;
+  wheels: { cx: number; cy: number }[];
+  rimR: number;
+  aspect: number;
+};
+
+const CARS: Record<CarKey, CarDef> = {
+  fastback: {
+    label: "Equus Bass 770 (Fastback)",
+    cd: 0.2557,
+    area: 2.1966,
+    subLabel: "Sample: F_S_WWC_WM_520",
+    note: "Fastback · Sample F_S_WWC_WM_520 · A 2.1966 m² · Range 455.8 km",
+    disclaimer:
+      "3D model: 2015 Equus Bass 770 (Ddiaz Design, CC-BY-NC-SA-4.0) · 2D LBM · schematic visualization, not CFD data",
+    x0: 0.16,
+    x1: 0.7,
+    frontAxle: 0.215,
+    rearAxle: 0.795,
+    wheelFrac: 0.078,
+    doors: 2,
+    imgUri: EQUUS_IMG_URI,
+    wheels: EQUUS_WHEELS,
+    rimR: EQUUS_RIM_R,
+    aspect: EQUUS_ASPECT,
+  },
+  notchback: {
+    label: "Notchback Sedan",
+    cd: 0.246,
+    area: 2.31,
+    subLabel: "DrivAerNet++ Notchback mean",
+    note: "Notchback · DrivAerNet++ mean Cd 0.246 (1,403 designs) · Test R² 0.7459",
+    disclaimer:
+      "3D model: Generic Sedan Car (Márcio Meireles, CC-BY-4.0) · 2D LBM · schematic visualization, not CFD data",
+    x0: 0.15,
+    x1: 0.71,
+    frontAxle: 0.205,
+    rearAxle: 0.8,
+    wheelFrac: 0.074,
+    doors: 4,
+    imgUri: SEDAN_IMG_URI,
+    wheels: SEDAN_WHEELS,
+    rimR: SEDAN_RIM_R,
+    aspect: SEDAN_ASPECT,
+  },
+  estateback: {
+    label: "Estateback Wagon",
+    cd: 0.272,
+    area: 2.31,
+    subLabel: "DrivAerNet++ Estateback mean",
+    note: "Estateback · DrivAerNet++ mean Cd 0.272 (1,386 designs) · Test R² 0.8052",
+    disclaimer:
+      "3D model: Subaru Legacy Wagon (dmas, CC-BY-4.0) · 2D LBM · schematic visualization, not CFD data",
+    x0: 0.15,
+    x1: 0.71,
+    frontAxle: 0.205,
+    rearAxle: 0.8,
+    wheelFrac: 0.075,
+    doors: 4,
+    imgUri: WAGON_IMG_URI,
+    wheels: WAGON_WHEELS,
+    rimR: WAGON_RIM_R,
+    aspect: WAGON_ASPECT,
+  },
+};
+
+const CAR_KEYS: CarKey[] = ["fastback", "notchback", "estateback"];
 
 const clampN = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -80,31 +175,82 @@ function feq(k: number, r: number, vx: number, vy: number): number {
   return WT[k] * r * (1.0 + 3.0 * eu + 4.5 * eu * eu - 1.5 * u2);
 }
 
-/** Upper body profile of the fastback (u 0 nose to 1 tail, returns yn). */
-function evalUpperBodyY(u: number): number {
-  if (u < 0.045) {
-    const t = u / 0.045;
-    return 0.728 - 0.088 * Math.pow(t, 0.56);
+/** Upper body profile (u 0 nose to 1 tail, returns yn). One profile per car, from the standalone file. */
+function evalUpperBodyY(u: number, key: CarKey): number {
+  if (key === "fastback") {
+    // Low-slung sports fastback coupe proportions
+    if (u < 0.045) {
+      const t = u / 0.045;
+      return 0.728 - 0.088 * Math.pow(t, 0.56);
+    }
+    if (u < 0.295) {
+      const t = (u - 0.045) / 0.25;
+      const fenderLift = 0.008 * Math.sin(Math.pow(t, 0.85) * Math.PI);
+      return 0.64 - 0.058 * Math.pow(t, 0.82) - fenderLift;
+    }
+    if (u < 0.52) {
+      const t = (u - 0.295) / 0.225;
+      return 0.582 - 0.14 * (t * t * (3 - 2 * t));
+    }
+    if (u < 0.64) {
+      const t = (u - 0.52) / 0.12;
+      return 0.442 - 0.008 * Math.sin(t * Math.PI) + 0.008 * t;
+    }
+    if (u < 0.94) {
+      const t = (u - 0.64) / 0.3;
+      return 0.45 + 0.132 * Math.pow(t, 1.18);
+    }
+    const t = (u - 0.94) / 0.06;
+    return 0.582 - 0.008 * Math.sin(t * Math.PI) + 0.024 * t;
   }
-  if (u < 0.295) {
-    const t = (u - 0.045) / 0.25;
-    const fenderLift = 0.008 * Math.sin(Math.pow(t, 0.85) * Math.PI);
-    return 0.64 - 0.058 * Math.pow(t, 0.82) - fenderLift;
+
+  if (key === "notchback") {
+    // Executive 4-door 3-box sedan proportions
+    if (u < 0.04) {
+      const t = u / 0.04;
+      return 0.726 - 0.1 * Math.pow(t, 0.54);
+    }
+    if (u < 0.285) {
+      const t = (u - 0.04) / 0.245;
+      const fenderLift = 0.006 * Math.sin(Math.pow(t, 0.85) * Math.PI);
+      return 0.626 - 0.044 * Math.pow(t, 0.85) - fenderLift;
+    }
+    if (u < 0.48) {
+      const t = (u - 0.285) / 0.195;
+      return 0.582 - 0.142 * (t * t * (3 - 2 * t));
+    }
+    if (u < 0.68) {
+      const t = (u - 0.48) / 0.2;
+      return 0.44 - 0.006 * Math.sin(t * Math.PI) + 0.01 * t;
+    }
+    if (u < 0.84) {
+      const t = (u - 0.68) / 0.16;
+      return 0.45 + 0.122 * (t * t * (3 - 2 * t));
+    }
+    const t = (u - 0.84) / 0.16;
+    return 0.572 + 0.022 * Math.pow(t, 1.25);
   }
-  if (u < 0.52) {
-    const t = (u - 0.295) / 0.225;
-    return 0.582 - 0.14 * (t * t * (3 - 2 * t));
+
+  // Estateback (long-roof touring wagon proportions)
+  if (u < 0.04) {
+    const t = u / 0.04;
+    return 0.726 - 0.101 * Math.pow(t, 0.54);
   }
-  if (u < 0.64) {
-    const t = (u - 0.52) / 0.12;
-    return 0.442 - 0.008 * Math.sin(t * Math.PI) + 0.008 * t;
+  if (u < 0.285) {
+    const t = (u - 0.04) / 0.245;
+    const fenderLift = 0.006 * Math.sin(Math.pow(t, 0.85) * Math.PI);
+    return 0.625 - 0.043 * Math.pow(t, 0.85) - fenderLift;
   }
-  if (u < 0.94) {
-    const t = (u - 0.64) / 0.3;
-    return 0.45 + 0.132 * Math.pow(t, 1.18);
+  if (u < 0.47) {
+    const t = (u - 0.285) / 0.185;
+    return 0.582 - 0.144 * (t * t * (3 - 2 * t));
   }
-  const t = (u - 0.94) / 0.06;
-  return 0.582 - 0.008 * Math.sin(t * Math.PI) + 0.024 * t;
+  if (u < 0.84) {
+    const t = (u - 0.47) / 0.37;
+    return 0.438 - 0.005 * Math.sin(t * Math.PI) + 0.018 * t;
+  }
+  const t = (u - 0.84) / 0.16;
+  return 0.456 + 0.146 * Math.pow(t, 1.42);
 }
 
 type CarMetrics = {
@@ -120,16 +266,17 @@ type CarMetrics = {
   archR: number;
 };
 
-function getCarMetrics(W: number, H: number): CarMetrics {
-  const x0 = CAR_X0 * W;
-  const x1 = CAR_X1 * W;
+function getCarMetrics(W: number, H: number, key: CarKey): CarMetrics {
+  const car = CARS[key];
+  const x0 = car.x0 * W;
+  const x1 = car.x1 * W;
   const carW = x1 - x0;
   const groundPx = GROUND_Y * H;
-  const wheelR = Math.min(carW * CAR_WHEEL_FRAC, H * 0.091);
+  const wheelR = Math.min(carW * car.wheelFrac, H * 0.091);
   const wheelY = groundPx - wheelR;
   const underPx = groundPx - wheelR * 0.42;
-  const fx = x0 + carW * CAR_FRONT_AXLE;
-  const rx = x0 + carW * CAR_REAR_AXLE;
+  const fx = x0 + carW * car.frontAxle;
+  const rx = x0 + carW * car.rearAxle;
   const archR = wheelR * 1.13;
   return { x0, x1, carW, groundPx, wheelR, wheelY, underPx, fx, rx, archR };
 }
@@ -138,18 +285,19 @@ function traceCarBodyPath(
   targetCtx: CanvasRenderingContext2D,
   W: number,
   H: number,
+  key: CarKey,
   includeWheelsInSilhouette: boolean,
 ): void {
-  const m = getCarMetrics(W, H);
+  const m = getCarMetrics(W, H, key);
   const { x0, x1, carW, wheelR, wheelY, underPx, fx, rx, archR } = m;
-  const noseY = evalUpperBodyY(0) * H;
+  const noseY = evalUpperBodyY(0, key) * H;
 
   targetCtx.beginPath();
   const steps = 88;
   for (let i = 0; i <= steps; i++) {
     const u = i / steps;
     const px = x0 + u * carW;
-    const py = evalUpperBodyY(u) * H;
+    const py = evalUpperBodyY(u, key) * H;
     if (i === 0) targetCtx.moveTo(px, py);
     else targetCtx.lineTo(px, py);
   }
@@ -266,8 +414,8 @@ type Sim = {
   fieldCanvas: HTMLCanvasElement;
   fieldCtx: CanvasRenderingContext2D;
   fieldImg: ImageData;
-  carImg: HTMLImageElement;
-  carReady: boolean;
+  carKey: CarKey;
+  carImgs: Record<CarKey, { img: HTMLImageElement; ready: boolean }>;
   mode: Mode;
   speedKmh: number;
   playing: boolean;
@@ -287,7 +435,10 @@ function createSim(): Sim {
   fieldCanvas.height = NY;
   const fieldCtx = fieldCanvas.getContext("2d")!;
   const fieldImg = fieldCtx.createImageData(NX, NY);
-  const carImg = new Image();
+  const carImgs = {} as Record<CarKey, { img: HTMLImageElement; ready: boolean }>;
+  for (const k of CAR_KEYS) {
+    carImgs[k] = { img: new Image(), ready: false };
+  }
   return {
     f: new Float32Array(9 * N),
     fNext: new Float32Array(9 * N),
@@ -300,8 +451,8 @@ function createSim(): Sim {
     fieldCanvas,
     fieldCtx,
     fieldImg,
-    carImg,
-    carReady: false,
+    carKey: "fastback",
+    carImgs,
     mode: "velocity",
     speedKmh: 110,
     playing: true,
@@ -429,11 +580,16 @@ function stepLBM(sim: Sim): void {
   }
 }
 
-function getCarImageRect(W: number, H: number): { x: number; y: number; w: number; h: number; groundPx: number } {
-  const x0 = CAR_X0 * W;
-  const x1 = CAR_X1 * W;
+function getCarImageRect(
+  W: number,
+  H: number,
+  key: CarKey,
+): { x: number; y: number; w: number; h: number; groundPx: number } {
+  const car = CARS[key];
+  const x0 = car.x0 * W;
+  const x1 = car.x1 * W;
   const carW = x1 - x0;
-  const carH = carW / EQUUS_ASPECT;
+  const carH = carW / car.aspect;
   const groundPx = GROUND_Y * H;
   return { x: x0, y: groundPx - carH + 1, w: carW, h: carH, groundPx };
 }
@@ -445,14 +601,15 @@ function rebuildCarBarrierAndWarmup(sim: Sim): void {
     for (let x = 0; x < NX; x++) sim.barrier[row + x] = 1;
   }
 
-  const m = getCarMetrics(NX, NY);
+  const m = getCarMetrics(NX, NY, sim.carKey);
   sim.maskCtx.clearRect(0, 0, NX, NY);
-  if (sim.carReady) {
-    const er = getCarImageRect(NX, NY);
-    sim.maskCtx.drawImage(sim.carImg, er.x, er.y, er.w, er.h);
+  const entry = sim.carImgs[sim.carKey];
+  if (entry.ready) {
+    const er = getCarImageRect(NX, NY, sim.carKey);
+    sim.maskCtx.drawImage(entry.img, er.x, er.y, er.w, er.h);
   } else {
     sim.maskCtx.fillStyle = "#FFFFFF";
-    traceCarBodyPath(sim.maskCtx, NX, NY, true);
+    traceCarBodyPath(sim.maskCtx, NX, NY, sim.carKey, true);
     sim.maskCtx.fill();
     [m.fx, m.rx].forEach(function (wx) {
       sim.maskCtx.beginPath();
@@ -629,7 +786,7 @@ function renderLiveStreamlines(sim: Sim, ctx: CanvasRenderingContext2D, W: numbe
 }
 
 /**
- * Draw the Equus Bass 770 render over the live field. The wheels spin
+ * Draw the selected car render over the live field. The wheels spin
  * with speed (the image is re-drawn rotated inside each wheel clip).
  * If the image has not loaded yet, a simple dark silhouette from the
  * same body profile is drawn instead, so the hero never shows an empty
@@ -641,7 +798,9 @@ function renderCar(
   W: number,
   H: number,
 ): void {
-  const er = getCarImageRect(W, H);
+  const car = CARS[sim.carKey];
+  const entry = sim.carImgs[sim.carKey];
+  const er = getCarImageRect(W, H, sim.carKey);
 
   ctx.save();
 
@@ -669,17 +828,17 @@ function renderCar(
   ctx.ellipse(er.x + er.w * 0.5, er.groundPx + 1, er.w * 0.5, er.h * 0.09, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (sim.carReady) {
+  if (entry.ready) {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(sim.carImg, er.x, er.y, er.w, er.h);
+    ctx.drawImage(entry.img, er.x, er.y, er.w, er.h);
 
     // Spin the alloy wheels counter-clockwise proportional to live speed
     const blurAlpha = sim.playing ? clampN((sim.speedKmh - 75) / 260, 0, 0.24) : 0;
-    EQUUS_WHEELS.forEach(function (wh) {
+    car.wheels.forEach(function (wh) {
       const wx = er.x + wh.cx * er.w;
       const wy = er.y + wh.cy * er.h;
-      const r = EQUUS_RIM_R * er.w;
+      const r = car.rimR * er.w;
 
       ctx.save();
       ctx.beginPath();
@@ -688,7 +847,7 @@ function renderCar(
 
       ctx.translate(wx, wy);
       ctx.rotate(-sim.wheelAngle);
-      ctx.drawImage(sim.carImg, er.x - wx, er.y - wy, er.w, er.h);
+      ctx.drawImage(entry.img, er.x - wx, er.y - wy, er.w, er.h);
 
       if (blurAlpha > 0.01) {
         ctx.strokeStyle = "rgba(220, 232, 248, " + blurAlpha.toFixed(3) + ")";
@@ -704,9 +863,9 @@ function renderCar(
     });
   } else {
     // Image not ready yet: simple dark silhouette from the same profile.
-    const m = getCarMetrics(W, H);
+    const m = getCarMetrics(W, H, sim.carKey);
     ctx.fillStyle = "#23272F";
-    traceCarBodyPath(ctx, W, H, true);
+    traceCarBodyPath(ctx, W, H, sim.carKey, true);
     ctx.fill();
     [m.fx, m.rx].forEach(function (wx) {
       ctx.fillStyle = "#101318";
@@ -738,13 +897,7 @@ function renderCar(
   ctx.restore();
 }
 
-export default function VelocityField({
-  liveCd,
-  liveArea,
-}: {
-  liveCd: number;
-  liveArea: number;
-}) {
+export default function VelocityField() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hudRef = useRef<HTMLSpanElement | null>(null);
@@ -752,13 +905,14 @@ export default function VelocityField({
   const [mode, setMode] = useState<Mode>("velocity");
   const [speedKmh, setSpeedKmh] = useState(110);
   const [playing, setPlaying] = useState(!reduced);
+  const [carKey, setCarKey] = useState<CarKey>("fastback");
   const simRef = useRef<Sim | null>(null);
   const drawRef = useRef(() => {});
   const updateHudRef = useRef(() => {});
 
-  // Live Cd/area from the geometry state, read by the probe HUD.
-  const liveRef = useRef({ liveCd, liveArea });
-  liveRef.current = { liveCd, liveArea };
+  // The Cd chip and probe P_aero use the SELECTED car's Cd and area,
+  // exactly as the standalone file does. The live geometry model Cd is
+  // not used by the hero.
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -774,12 +928,14 @@ export default function VelocityField({
     const updateHud = () => {
       const el = hudRef.current;
       if (!el) return;
-      const { liveCd: cd, liveArea: area } = liveRef.current;
+      // The probe P_aero uses the SELECTED car's Cd and area, exactly as
+      // the standalone file does (not the live geometry model).
+      const car = CARS[sim.carKey];
       const vInfMs = sim.speedKmh / 3.6;
-      const pKw = (0.5 * AIR_RHO * cd * area * Math.pow(vInfMs, 3)) / 1000;
+      const pKw = (0.5 * AIR_RHO * car.cd * car.area * Math.pow(vInfMs, 3)) / 1000;
       const xn = sim.probe.active ? sim.probe.xn : 0.45;
       const yn = sim.probe.active ? sim.probe.yn : 0.47;
-      const xOverL = clampN((xn - CAR_X0) / (CAR_X1 - CAR_X0), 0, 1);
+      const xOverL = clampN((xn - car.x0) / (car.x1 - car.x0), 0, 1);
 
       const s = sampleLBMVelocity(sim, xn * (NX - 1), yn * (NY - 1));
       const spdMs = (Math.sqrt(s.vx * s.vx + s.vy * s.vy) / U0) * vInfMs;
@@ -820,14 +976,21 @@ export default function VelocityField({
     };
     drawRef.current = draw;
 
-    // Car image: rebuild the barrier (and redraw) as soon as it loads.
-    sim.carImg.onload = () => {
-      sim.carReady = true;
-      rebuildCarBarrierAndWarmup(sim);
-      updateHud();
-      draw();
-    };
-    sim.carImg.src = EQUUS_IMG_URI;
+    // Car images: load all three, rebuild the barrier (and redraw) as
+    // soon as the current car's image loads. Switching a pill swaps the
+    // sim's carKey and rebuilds the barrier for the new car.
+    for (const k of CAR_KEYS) {
+      const entry = sim.carImgs[k];
+      entry.img.onload = () => {
+        entry.ready = true;
+        if (sim.carKey === k) {
+          rebuildCarBarrierAndWarmup(sim);
+          updateHud();
+          draw();
+        }
+      };
+      entry.img.src = CARS[k].imgUri;
+    }
 
     rebuildCarBarrierAndWarmup(sim);
     updateHud();
@@ -890,7 +1053,7 @@ export default function VelocityField({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reduced]);
 
-  // Keep the sim in sync with React state (mode, speed, playing).
+  // Keep the sim in sync with React state (mode, speed, playing, car).
   const sim = simRef.current;
   if (sim) {
     if (sim.mode !== mode) {
@@ -905,6 +1068,10 @@ export default function VelocityField({
       sim.playing = playing;
       sim.dirty = true;
     }
+    if (sim.carKey !== carKey) {
+      sim.carKey = carKey;
+      sim.dirty = true;
+    }
   }
 
   // Redraw a static frame when paused and the mode or speed changes.
@@ -917,14 +1084,20 @@ export default function VelocityField({
     updateHudRef.current();
   }, [mode, speedKmh]);
 
-  // Keep the HUD in sync when the live Cd/area changes.
-  useEffect(() => {
-    updateHudRef.current();
-  }, [liveCd, liveArea]);
-
   const pickSpeed = (v: number) => {
     setSpeedKmh(v);
     updateHudRef.current();
+  };
+
+  const pickCar = (key: CarKey) => {
+    setCarKey(key);
+    const s = simRef.current;
+    if (s) {
+      s.carKey = key;
+      rebuildCarBarrierAndWarmup(s);
+      updateHudRef.current();
+      drawRef.current();
+    }
   };
 
   const maxV = getMaxDisplayV(speedKmh);
@@ -978,6 +1151,22 @@ export default function VelocityField({
           </select>
         </div>
       </div>
+      <div className="car-bar">
+        <div className="car-pills" role="group" aria-label="Original AeroSurrogate body topology">
+          {CAR_KEYS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={`car-pill${carKey === k ? " active" : ""}`}
+              aria-pressed={carKey === k}
+              onClick={() => pickCar(k)}
+            >
+              {CARS[k].label}
+            </button>
+          ))}
+        </div>
+        <span className="car-bar-note">{CARS[carKey].note}</span>
+      </div>
       <div className="field-stage" ref={stageRef}>
         <canvas
           ref={canvasRef}
@@ -1029,16 +1218,15 @@ export default function VelocityField({
             {speedKmh} / 160 km/h
           </span>
           <span className="cd-chip">
-            Cd = <span className="num">{liveCd.toFixed(4)}</span>
+            <span className="cd-chip-val">
+              Cd = <span className="num">{CARS[carKey].cd.toFixed(4)}</span>
+            </span>
+            <span className="cd-chip-sub">{CARS[carKey].subLabel}</span>
           </span>
         </div>
         <div className="flex w-full flex-wrap justify-between gap-x-4 gap-y-1">
           <span ref={hudRef}>PROBE x/L 0.45 · V 30.6 m/s · Cp -0.18 · P_aero 9.81 kW</span>
-          <span>
-            Sample F_S_WWC_WM_520 · move cursor to probe · 3D model: 2015 Equus Bass 770
-            (Ddiaz Design, CC-BY-NC-SA-4.0) · 2D LBM · schematic visualization, not CFD
-            data
-          </span>
+          <span>move cursor to probe · {CARS[carKey].disclaimer}</span>
         </div>
       </div>
     </div>
