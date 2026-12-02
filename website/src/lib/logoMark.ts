@@ -1,7 +1,7 @@
 // Full AeroSurrogate logo (Gemini car swoosh) on its dark rounded tile.
 // The logo ships as base64 text because the push tool cannot carry binaries.
 // Source: the Gemini-generated logo PNG, swoosh cropped and composited onto
-// a #15161a rounded tile (matching favicon.svg). Display at ~36px tall.
+// a #15161a rounded tile (matching favicon.svg). Display at ~24px tall.
 // The simplified two-stroke mark lives only in favicon.svg now.
 export const LOGO_DATA_URI =
   "data:image/png;base64," +

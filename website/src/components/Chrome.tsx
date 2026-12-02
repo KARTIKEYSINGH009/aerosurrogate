@@ -21,7 +21,7 @@ export function Mark({ className = "" }: { className?: string }) {
       alt=""
       aria-hidden="true"
       className={className}
-      style={{ height: "36px", width: "auto", display: "block" }}
+      style={{ height: "24px", width: "auto", display: "block" }}
     />
   );
 }
@@ -69,7 +69,7 @@ export function TopBar() {
       />
       <div className="wrap nav-inner">
         <a href="#top" className="brand" aria-label="AeroSurrogate home">
-          <Mark className="h-[36px] w-auto shrink-0" />
+          <Mark className="h-[24px] w-auto shrink-0" />
           <span>AeroSurrogate</span>
         </a>
 
