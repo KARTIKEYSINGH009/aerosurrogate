@@ -1,8 +1,8 @@
 import VelocityField from "./VelocityField";
 
 const KPIS = [
-  { v: "0.7921", k: "Test Cd R²" },
-  { v: "0.0077", k: "Test Cd MAE" },
+  { v: "0.9168", k: "Test Cd R²" },
+  { v: "0.0052", k: "Test Cd MAE" },
   { v: "0.051 ms", k: "Joint MLP" },
   { v: "4,051", k: "Designs" },
 ];
@@ -12,9 +12,9 @@ export function Hero() {
     <section id="top" className="hero">
       <div className="wrap hero-grid">
         <div className="min-w-0">
-          <p className="eyebrow">DrivAerNet++ Surrogate · Shipped Per-Body Hybrid</p>
+          <p className="eyebrow">DrivAerNet++ Surrogate · Pooled 3-Model Ensemble</p>
           <h1 className="hero-title">
-            Vehicle drag in 0.21 ms, before meshing a single CFD cell.
+            Vehicle drag in ~0.6 ms, before meshing a single CFD cell.
           </h1>
           <p className="hero-lead">
             AeroSurrogate maps 23 parametric vehicle geometry deltas to drag coefficient
@@ -51,13 +51,13 @@ export function Hero() {
 
 const TICKER_ITEMS = [
   "DrivAerNet++ 4,051 designs",
-  "Test split Cd R² 0.7921",
-  "Test split Cd MAE 0.0077",
-  "Hybrid latency 0.21 ms",
+  "Test split Cd R² 0.9168",
+  "Test split Cd MAE 0.0052",
+  "Ensemble latency ~0.6 ms",
   "Joint MLP 0.051 ms (71,811 params)",
-  "Estateback R² 0.8052",
-  "Conformal 95% coverage 95.17% (±0.0205)",
-  "Optimizer Cd 0.2207 (+20.1 km)",
+  "Estateback R² 0.8716",
+  "Conformal 95% coverage 95.17% (±0.0136)",
+  "Optimizer Cd 0.2020 (+40.2 km)",
 ];
 
 export function Ticker() {

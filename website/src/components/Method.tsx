@@ -38,9 +38,9 @@ const STAGES = [
   },
   {
     n: "S5",
-    name: "Hybrid · deployed",
-    spec: "Cd: per-body LightGBM (39f) · Cl, A: joint MLP 35 → 128 → 3 · 71,811 params",
-    detail: "Cd comes from the per-body LightGBM — the estateback-only model for estateback designs, the global 39f model for the rest — and Cl and frontal area from the joint MLP. Both run in the browser in plain TypeScript, no WASM.",
+    name: "Ensemble · deployed",
+    spec: "Cd: pooled ensemble (39f) · Cl, A: joint MLP 35 → 128 → 3 · 71,811 params",
+    detail: "Cd comes from the pooled ensemble — the estateback-only model for estateback designs, the global 39f model for the rest — and Cl and frontal area from the joint MLP. Both run in the browser in plain TypeScript, no WASM.",
   },
   {
     n: "S6",
@@ -52,12 +52,12 @@ const STAGES = [
     n: "S7",
     name: "Calibrate",
     spec: "split-conformal · absolute residuals · 559 designs",
-    detail: "Half-widths ±0.0158 at 90% nominal (90.16% empirical) and ±0.0205 at 95% nominal (95.17% empirical) on the test split.",
+    detail: "Half-widths ±0.0107 at 90% nominal (90.16% empirical) and ±0.0136 at 95% nominal (95.17% empirical) on the test split.",
   },
   {
     n: "S8",
     name: "Serve",
-    spec: "in-browser · hybrid · p50 0.21 ms",
+    spec: "in-browser · ensemble · p50 0.6 ms",
     detail: "The model runs in this browser on CPU. The inverse search is a seeded random search plus coordinate descent — 493 trials in 122 ms, reproducible on any laptop.",
   },
 ];
@@ -89,7 +89,7 @@ export function Method() {
             <p className="mt-6 text-[16px] leading-[1.7] text-ink/75">
               Three baselines were trained because no single learner owns this dataset. Gradient
               boosting wins on the sharp categorical splits the geometry gives it; the residual MLP
-              smooths where the trees stair-step. The model that ships is a hybrid: per-body LightGBM for Cd,
+              smooths where the trees stair-step. The model that ships is a ensemble: pooled ensemble for Cd,
               joint MLP for Cl and frontal area, both running in the browser.
             </p>
             <p className="mt-4 text-[16px] leading-[1.7] text-ink/75">
@@ -152,7 +152,7 @@ export function Method() {
 
             <div className="mt-6 grid gap-4 sm:grid-cols-3">
               {[
-                ["Latency p50", "0.21 ms", "single prediction, CPU"],
+                ["Latency p50", "0.6 ms", "single prediction, CPU"],
                 ["Params", "71,811", "joint MLP · 35 → 128 → 3 · Cd heads: 2 × 500 trees"],
                 ["Weights", "1.7 MB", "float32/64 · plain TypeScript"],
               ].map(([k, v, s]) => (
@@ -187,7 +187,7 @@ const TABLE_A = [0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
 
 export function Range() {
   // Default drag area is the live sample design F_S_WWC_WM_520:
-  // Cd 0.2557 × A 2.1966 m² = 0.562 m², range 455.8 km.
+  // Cd 0.2569 × A 2.1966 m² = 0.564 m², range 454.4 km.
   const [cda, setCda] = useState(0.5617);
   const range = (v: number) => cruisingRangeKm(cdOf(v), AREA, HIGHWAY_SPEED_KMH);
   const rr = range(cda);
@@ -256,7 +256,7 @@ export function Range() {
             <div className="border border-ink/25 bg-paper p-5 sm:p-6">
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink/15 pb-3">
                 <span className="label text-ash-dk">Fig. 5.2 — live bridge</span>
-                <span className="num text-[11px] text-ash">sample design 0.562 m² · 455.8 km</span>
+                <span className="num text-[11px] text-ash">sample design 0.564 m² · 454.4 km</span>
               </div>
 
               <div className="mt-5 flex items-baseline justify-between">

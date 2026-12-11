@@ -50,7 +50,7 @@ import {
  * closed form P = 1/2 rho Cd A v^3 with the SELECTED car's Cd and area
  * from the standalone file, and Cp is a probe-local coefficient from
  * the solver density, not a measured pressure tap. The Cd chip shows
- * the selected car's Cd (0.2557 fastback, 0.2460 notchback, 0.2720
+ * the selected car's Cd (0.2569 fastback, 0.2460 notchback, 0.2720
  * estateback), exactly as the standalone file does.
  *
  * Controls: play/pause starts and stops the animation; the speed slider
@@ -108,10 +108,10 @@ type CarDef = {
 const CARS: Record<CarKey, CarDef> = {
   fastback: {
     label: "Equus Bass 770 (Fastback)",
-    cd: 0.2557,
+    cd: 0.2569,
     area: 2.1966,
     subLabel: "Sample: F_S_WWC_WM_520",
-    note: "Fastback · Sample F_S_WWC_WM_520 · A 2.1966 m² · Range 455.8 km",
+    note: "Fastback · Sample F_S_WWC_WM_520 · A 2.1966 m² · Range 454.4 km",
     disclaimer:
       "3D model: 2015 Equus Bass 770 (Ddiaz Design, CC-BY-NC-SA-4.0) · 2D LBM · schematic visualization, not CFD data",
     x0: 0.16,
@@ -130,7 +130,7 @@ const CARS: Record<CarKey, CarDef> = {
     cd: 0.246,
     area: 2.31,
     subLabel: "DrivAerNet++ Notchback mean",
-    note: "Notchback · DrivAerNet++ mean Cd 0.246 (1,403 designs) · Test R² 0.7459",
+    note: "Notchback · DrivAerNet++ mean Cd 0.246 (1,403 designs) · Test R² 0.8678",
     disclaimer:
       "3D model: Generic Sedan Car (Márcio Meireles, CC-BY-4.0) · 2D LBM · schematic visualization, not CFD data",
     x0: 0.15,
@@ -149,7 +149,7 @@ const CARS: Record<CarKey, CarDef> = {
     cd: 0.272,
     area: 2.31,
     subLabel: "DrivAerNet++ Estateback mean",
-    note: "Estateback · DrivAerNet++ mean Cd 0.272 (1,386 designs) · Test R² 0.8052",
+    note: "Estateback · DrivAerNet++ mean Cd 0.272 (1,386 designs) · Test R² 0.8716",
     disclaimer:
       "3D model: Subaru Legacy Wagon (dmas, CC-BY-4.0) · 2D LBM · schematic visualization, not CFD data",
     x0: 0.15,

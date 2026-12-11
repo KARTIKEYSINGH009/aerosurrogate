@@ -10,12 +10,16 @@ import {
   predictAero,
   type DesignParams,
 } from "./neon/data/constants";
+import type { WheelType } from "./lib/pooledEnsemble";
 
 export default function App() {
   // Geometry state lives here so the wind tunnel, the triplane figure and
   // the SAE J2263 bridge all read the same live prediction.
   const [params, setParams] = useState<DesignParams>(DEFAULT_DESIGN_PARAMS);
-  const pred = useMemo(() => predictAero(params), [params]);
+  // Wheel type is a model input now (the pooled ensemble takes it); the
+  // sample design F_S_WWC_WM_520 runs WWC wheels.
+  const [wheel, setWheel] = useState<WheelType>('WWC');
+  const pred = useMemo(() => predictAero(params, wheel), [params, wheel]);
 
   useEffect(() => {
     const nodes = Array.from(document.querySelectorAll<HTMLElement>("main > section"));
@@ -61,7 +65,7 @@ export default function App() {
         <Hero />
         <Ticker />
         <Architecture />
-        <Console params={params} onParamsChange={setParams} />
+        <Console params={params} onParamsChange={setParams} wheel={wheel} onWheelChange={setWheel} />
         <Benchmarks liveCd={pred.cd} liveFrontalArea={pred.frontalArea} />
         <Roadmap params={params} />
         <Footer />

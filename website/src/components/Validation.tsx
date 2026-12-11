@@ -9,20 +9,20 @@ interface Row {
 
 const ROWS: Row[] = [
   {
-    metric: "Cd MAE — per-body LightGBM (shipped)",
+    metric: "Cd MAE — pooled ensemble (shipped)",
     note: "test split, 559 designs",
     target: "< 0.005",
-    measured: "0.0077",
+    measured: "0.0052",
     status: "MISS",
-    bar: { max: 0.015, m: 0.0077, t: 0.005, better: "low" },
+    bar: { max: 0.015, m: 0.0052, t: 0.005, better: "low" },
   },
   {
-    metric: "Cd R² — per-body LightGBM (shipped)",
+    metric: "Cd R² — pooled ensemble (shipped)",
     note: "test split",
     target: "> 0.96",
-    measured: "0.79",
+    measured: "0.92",
     status: "MISS",
-    bar: { max: 1, m: 0.79, t: 0.96, better: "high" },
+    bar: { max: 1, m: 0.92, t: 0.96, better: "high" },
   },
   {
     metric: "Cd MAE — CatBoost",
@@ -58,11 +58,11 @@ const ROWS: Row[] = [
   },
   {
     metric: "Inference latency",
-    note: "hybrid · 1 prediction",
+    note: "ensemble · 1 prediction",
     target: "< 2 ms",
-    measured: "0.21 ms",
+    measured: "0.6 ms",
     status: "PASS",
-    bar: { max: 2, m: 0.21, t: 2, better: "low" },
+    bar: { max: 2, m: 0.6, t: 2, better: "low" },
   },
   {
     metric: "Conformal coverage",
@@ -114,7 +114,7 @@ const STATUS_DONE = [
   "Split-conformal intervals · ONNX export",
   "EV range bridge (Cd·A → km)",
   "Seeded random search + coordinate descent inverse design · 493 trials in 122 ms",
-  "Per-body LightGBM shipped · Cd MAE 0.0077, R² 0.79 on test",
+  "Pooled ensemble shipped · Cd MAE 0.0052, R² 0.92 on test",
 ];
 
 const STATUS_NEXT = [
@@ -244,7 +244,7 @@ export function Validation() {
             </p>
             <div className="mt-6 grid gap-6 sm:grid-cols-2">
               <p className="text-[15.5px] leading-[1.7] text-ink/75">
-                The shipped per-body route sits at a Cd MAE of 0.0077 and an R² of 0.79 on test
+                The shipped pooled ensemble sits at a Cd MAE of 0.0052 and an R² of 0.92 on test
                 (the old single-model baselines were 0.0103 and 0.64 on validation). Lift is genuinely hard to
                 read off geometry alone — a coefficient of determination between 0.30 and 0.38
                 across the heads — because the pressure distribution depends on details the twenty-three

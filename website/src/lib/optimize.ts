@@ -1,8 +1,9 @@
 /**
  * In-browser inverse design, mirroring src/optimize/inverse.py.
  * Same engineering bounds (PARAM_BOUNDS), same soft penalties, same judge:
- * the shipped hybrid — per-body LightGBM Cd (routed by body, fastback here)
- * plus the joint MLP for Cl and frontal area (src/lib/predict.ts). The
+ * the shipped pooled 3-model Cd ensemble (Spline/Poly2 Ridge + RBF SVR +
+ * pooled LightGBM, src/lib/pooledEnsemble.ts) plus the joint MLP for Cl and
+ * frontal area (src/lib/predict.ts). The
  * repo's server version uses Optuna TPE; this browser version uses a seeded
  * random search plus coordinate-descent refinement, which is the same
  * explore-then-refine idea without the Optuna dependency. Results are
@@ -11,6 +12,7 @@
  */
 import { predictHybrid } from './predict';
 import { RAW_GEOMETRY_COLUMNS, type BodyType } from './features';
+import { type WheelType } from './pooledEnsemble';
 import { cruisingRangeKm, HIGHWAY_SPEED_KMH } from './physics';
 
 /** Engineering limits from src/optimize/inverse.py PARAM_BOUNDS. */
@@ -71,8 +73,9 @@ function mulberry32(seed: number): () => number {
 export function objective(
   geometry: Record<string, number>,
   body: BodyType = 'fastback',
+  wheel: WheelType = 'WWC',
 ): { score: number; cd: number; cl: number; frontalArea: number; penalties: string[] } {
-  const { cd, cl, frontalAreaM2 } = predictHybrid(geometry, body);
+  const { cd, cl, frontalAreaM2 } = predictHybrid(geometry, body, wheel);
   let score = cd;
   const penalties: string[] = [];
   const underbody = geometry.b_ramp_angle + geometry.b_diffusor_angle;
@@ -96,13 +99,14 @@ export function runInverseOptimization(
   randomTrials = 400,
   keys: string[] = RAW_GEOMETRY_COLUMNS,
   body: BodyType = 'fastback',
+  wheel: WheelType = 'WWC',
 ): OptimizationResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const rand = mulberry32(42);
 
-  const baseline = predictHybrid(startGeometry, body);
+  const baseline = predictHybrid(startGeometry, body, wheel);
   let best = { ...startGeometry };
-  let bestEval = objective(best, body);
+  let bestEval = objective(best, body, wheel);
   let trials = 1;
 
   // Phase 1: seeded random search inside the engineering bounds.
@@ -112,7 +116,7 @@ export function runInverseOptimization(
       const [lo, hi] = PARAM_BOUNDS[key];
       candidate[key] = keys.includes(key) ? lo + rand() * (hi - lo) : startGeometry[key];
     }
-    const ev = objective(candidate, body);
+    const ev = objective(candidate, body, wheel);
     trials++;
     if (ev.score < bestEval.score) {
       best = candidate;
@@ -128,7 +132,7 @@ export function runInverseOptimization(
       for (const dir of [-1, 1]) {
         const candidate = { ...best };
         candidate[key] = Math.min(hi, Math.max(lo, best[key] + dir * step));
-        const ev = objective(candidate, body);
+        const ev = objective(candidate, body, wheel);
         trials++;
         if (ev.score < bestEval.score) {
           best = candidate;

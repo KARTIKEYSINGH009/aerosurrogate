@@ -4,14 +4,14 @@
  */
 import type { BodyType } from './features';
 
-export type PredictionSource = 'fastapi' | 'onnx-browser' | 'hybrid-browser' | 'sample';
+export type PredictionSource = 'fastapi' | 'onnx-browser' | 'hybrid-browser' | 'pooled-browser' | 'sample';
 
 export interface PredictionResult {
   cd: number;
   cl: number;
   frontalAreaM2: number;
   cdaM2: number;
-  /** Calibrated 95% conformal interval (per-body LightGBM, marginal, half-width 0.0205). */
+  /** Calibrated 95% conformal interval (pooled ensemble, marginal, half-width 0.0136). */
   cdCiLow: number;
   cdCiHigh: number;
   aeroPowerKw: number;
@@ -20,13 +20,13 @@ export interface PredictionResult {
   consumptionWhPerKm: number;
   latencyMs: number;
   source: PredictionSource;
-  /** True when the numbers come from a running model (FastAPI or the in-browser hybrid). */
+  /** True when the numbers come from a running model (FastAPI or the in-browser ensemble). */
   isLive: boolean;
 }
 
-/** Conformal half-widths for Cd, per-body LightGBM, from the 559-design test-split residuals (see benchmarks/estateback_test_eval_results.md). */
-export const CONFORMAL_HALF_WIDTH_90 = 0.0158;
-export const CONFORMAL_HALF_WIDTH_95 = 0.0205;
+/** Conformal half-widths for Cd, pooled ensemble, from the 559-design test-split residuals. */
+export const CONFORMAL_HALF_WIDTH_90 = 0.0107;
+export const CONFORMAL_HALF_WIDTH_95 = 0.0136;
 export const CONFORMAL_COVERAGE_90 = 90.16;
 export const CONFORMAL_COVERAGE_95 = 95.17;
 
@@ -162,23 +162,23 @@ export interface MeasuredResultRow {
   note: string;
 }
 
-/** Measured results: the shipped per-body route is measured on the sealed 559-design test split (1 Dec 2026); the other heads are the 22 Nov 2026 validation-split baselines. */
+/** Measured results: the shipped pooled ensemble is measured on the sealed 559-design test split (11 Dec 2026); the other heads are the 22 Nov 2026 validation-split baselines. */
 export const MEASURED_RESULTS: MeasuredResultRow[] = [
   {
     metric: 'Cd MAE',
-    modelOrScope: 'Per-body LightGBM (shipped)',
-    measured: '0.0077',
+    modelOrScope: 'Pooled ensemble (shipped)',
+    measured: '0.0052',
     target: '< 0.005',
     status: 'NOT MET',
-    note: 'Shipped route: estateback-only model for estateback, global 39f for the rest. Test split, 559 designs.',
+    note: 'Shipped route: Spline/Poly2 Ridge + RBF SVR + pooled LightGBM, OOF-weighted blend. Test split, 559 designs.',
   },
   {
     metric: 'Cd R²',
-    modelOrScope: 'Per-body LightGBM (shipped)',
-    measured: '0.79',
+    modelOrScope: 'Pooled ensemble (shipped)',
+    measured: '0.92',
     target: '> 0.96',
     status: 'NOT MET',
-    note: 'Test split; per-body R² 0.40 fastback / 0.75 notchback / 0.81 estateback.',
+    note: 'Test split; per-body R² 0.85 fastback / 0.87 notchback / 0.87 estateback.',
   },
   {
     metric: 'Cd MAE',
@@ -214,11 +214,11 @@ export const MEASURED_RESULTS: MeasuredResultRow[] = [
   },
   {
     metric: 'Inference latency',
-    modelOrScope: 'Hybrid (LightGBM + joint MLP), single prediction (CPU)',
-    measured: '0.21 ms',
+    modelOrScope: 'Pooled ensemble + joint MLP, single prediction (CPU)',
+    measured: '0.6 ms',
     target: '< 2 ms',
     status: 'MET',
-    note: 'About 10x faster than the 2 ms budget; the joint MLP alone is 0.051 ms.',
+    note: 'About 3x faster than the 2 ms budget; the joint MLP alone is 0.051 ms.',
   },
   {
     metric: 'Conformal coverage (90%)',
@@ -226,7 +226,7 @@ export const MEASURED_RESULTS: MeasuredResultRow[] = [
     measured: '90.16%',
     target: '90% nominal',
     status: 'MET',
-    note: 'Empirical coverage on the 559-design test split; half-width ±0.0158.',
+    note: 'Empirical coverage on the 559-design test split; half-width ±0.0107.',
   },
   {
     metric: 'Conformal coverage (95%)',
@@ -234,7 +234,7 @@ export const MEASURED_RESULTS: MeasuredResultRow[] = [
     measured: '95.17%',
     target: '95% nominal',
     status: 'MET',
-    note: 'Empirical coverage on the 559-design test split; half-width ±0.0205.',
+    note: 'Empirical coverage on the 559-design test split; half-width ±0.0136.',
   },
 ];
 
@@ -250,8 +250,8 @@ export const DATASET_STATS = {
   meanCdByBody: { fastback: 0.244, notchback: 0.246, estateback: 0.272 },
   cdMean: 0.2541,
   cdRange: [0.2, 0.32] as [number, number],
-  cdR2ByBody: { fastback: 0.3992, notchback: 0.7459, estateback: 0.8052 },
-  testMaeByBody: { fastback: 0.0098, notchback: 0.0074, estateback: 0.0062 },
+  cdR2ByBody: { fastback: 0.8517, notchback: 0.8678, estateback: 0.8716 },
+  testMaeByBody: { fastback: 0.00527, notchback: 0.00541, estateback: 0.00503 },
 };
 
 export const PIPELINE_STEPS = [
@@ -265,23 +265,23 @@ export const PIPELINE_STEPS = [
   {
     step: '02',
     title: 'Features',
-    summary: '23 parametric geometry deltas plus 12 engineered ratios, plus 4 estateback interactions for Cd.',
+    summary: '23 parametric geometry deltas plus body style and wheel type, with spline, interaction and subgroup features for Cd.',
     detail:
-      '39 Cd inputs in total (35 base + 4 estateback interactions), built from the raw deltas with the exact formulas in src/features/build_features.py. The joint MLP still takes the 35 base inputs.',
+      'The pooled Cd ensemble builds its own features from the raw 23 deltas: body/wheel one-hots, 7 subgroups, body and wheel interactions, continuous pairs and 2 estateback three-way terms, plus cubic splines on 6 nonlinear variables. The joint MLP still takes the 35 base inputs.',
   },
   {
     step: '03',
     title: 'Ensemble',
-    summary: 'Per-body LightGBM for Cd + joint MLP for Cl and area.',
+    summary: 'Pooled 3-model ensemble for Cd + joint MLP for Cl and area.',
     detail:
-      'Cd ships from the per-body LightGBM (estateback-only model for estateback, global 39f for the rest); Cl and frontal area still come from the joint MLP, which runs in this browser at 0.21 ms per hybrid prediction on CPU.',
+      'Cd ships from the pooled ensemble: Spline/Poly2 Ridge, RBF SVR and pooled LightGBM, blended with OOF weights 0.4457 / 0.1236 / 0.4308; Cl and frontal area still come from the joint MLP, which runs in this browser at ~0.6 ms per full prediction on CPU.',
   },
   {
     step: '04',
     title: 'Conformal intervals',
     summary: 'Calibrated uncertainty bounds around every Cd estimate.',
     detail:
-      '90.16% empirical coverage at 90% nominal and 95.17% at 95% nominal on the test split; half-widths ±0.0158 / ±0.0205.',
+      '90.16% empirical coverage at 90% nominal and 95.17% at 95% nominal on the test split; half-widths ±0.0107 / ±0.0136.',
   },
   {
     step: '05',

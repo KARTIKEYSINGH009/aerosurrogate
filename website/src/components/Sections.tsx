@@ -68,7 +68,7 @@ export function Masthead() {
           className="label flex items-center gap-2 border border-ink/25 px-2.5 py-1.5 text-ink transition-colors hover:border-rosso hover:text-rosso focus:outline-none focus-visible:border-rosso"
         >
           <span className="inline-block h-1.5 w-1.5 bg-rosso" />
-          R² 0.79 → 0.95
+          R² 0.92 → 0.95
         </a>
       </div>
     </header>
@@ -123,7 +123,7 @@ export function Rail({ active }: { active: string }) {
           className="label text-ash"
           style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
         >
-          Live · R² 0.79
+          Live · R² 0.92
         </span>
       </div>
     </aside>
@@ -325,13 +325,13 @@ export function Hero() {
             <br />
             predicted
             <br />
-            in <span className="text-rosso-light">0.21 ms</span>
+            in <span className="text-rosso-light">0.6 ms</span>
           </h1>
           <p className="mt-7 max-w-xl text-[15px] leading-relaxed text-bone/75 sm:text-[17px]">
             Normally you run CFD to find a car's drag — hours for one design.
             AeroSurrogate is a neural shortcut: give it the shape of a car and it
             returns drag, lift, frontal area and EV highway range in{" "}
-            <em className="not-italic text-bone">0.21 ms on CPU</em>, trained on
+            <em className="not-italic text-bone">0.6 ms on CPU</em>, trained on
             4,051 DrivAerNet++ designs.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
@@ -358,11 +358,11 @@ export function Hero() {
               s: "train 2,937 · val 555 · test 559",
             },
             {
-              v: <Num value={0.21} decimals={2} suffix=" ms" />,
+              v: <Num value={0.6} decimals={2} suffix=" ms" />,
               l: "Inference",
-              s: "hybrid · CPU",
+              s: "ensemble · CPU",
             },
-            { v: <Num value={0.79} decimals={2} />, l: "Live R²", s: "Cd · deployed" },
+            { v: <Num value={0.92} decimals={2} />, l: "Live R²", s: "Cd · deployed" },
             { v: <Num value={4} />, l: "Outputs", s: "Cd · Cl · A · range" },
           ].map((s, i) => (
             <div key={i} className="bg-tunnel/85 px-4 py-5 backdrop-blur-[2px]">
@@ -439,7 +439,7 @@ export function Gap() {
             <p className="mt-5 max-w-2xl text-[15px] leading-[1.7] text-ink/65">
               AeroSurrogate collapses that solve into a forward pass: 71,811
               parameters, 39 inputs for Cd — 23 geometry deltas plus 12 engineered
-              features plus 4 estateback interactions — and four outputs, answered in 0.21 ms.
+              features plus 4 estateback interactions — and four outputs, answered in 0.6 ms.
             </p>
 
             {/* log-scale figure */}
@@ -466,7 +466,7 @@ export function Gap() {
                 <div>
                   <div className="mb-1.5 flex items-baseline justify-between">
                     <span className="label text-rosso">AeroSurrogate</span>
-                    <span className="num text-[13px] font-medium text-rosso">0.21 ms</span>
+                    <span className="num text-[13px] font-medium text-rosso">0.6 ms</span>
                   </div>
                   <div className="h-6 w-full bg-ink/10">
                     <div
@@ -544,22 +544,22 @@ export function Gap() {
 type Row = { metric: string; value: string; target: string; status: "met" | "miss" | "" };
 
 const RESULTS: Row[] = [
-  { metric: "C_d MAE · per-body LightGBM (shipped)", value: "0.0077", target: "< 0.005", status: "miss" },
-  { metric: "C_d R² · per-body LightGBM (shipped)", value: "0.79", target: "> 0.96", status: "miss" },
+  { metric: "C_d MAE · pooled ensemble (shipped)", value: "0.0052", target: "< 0.005", status: "miss" },
+  { metric: "C_d R² · pooled ensemble (shipped)", value: "0.92", target: "> 0.96", status: "miss" },
   { metric: "C_d MAE · CatBoost", value: "0.0110", target: "< 0.005", status: "miss" },
   { metric: "C_d MAE · Residual MLP", value: "0.0126", target: "< 0.005", status: "miss" },
   { metric: "C_l R² · best baseline", value: "0.38", target: "—", status: "" },
   { metric: "Frontal area R²", value: "0.999", target: "—", status: "" },
-  { metric: "Inference · hybrid", value: "0.21 ms", target: "< 2 ms", status: "met" },
+  { metric: "Inference · ensemble", value: "0.6 ms", target: "< 2 ms", status: "met" },
   {
     metric: "Conformal coverage 90%",
-    value: "90.16% · ±0.0158",
+    value: "90.16% · ±0.0107",
     target: "90%",
     status: "",
   },
   {
     metric: "Conformal coverage 95%",
-    value: "95.17% · ±0.0205",
+    value: "95.17% · ±0.0136",
     target: "95%",
     status: "",
   },
@@ -591,7 +591,7 @@ export function ModelCard() {
           <div ref={ref} className={`reveal ${seen ? "is-in" : ""}`}>
             <p className="label text-ash">Live R² · C_d</p>
             <p className="num mt-2 text-[clamp(4.5rem,11vw,8.5rem)] font-medium leading-[0.82] tracking-tighter text-rosso">
-              {seen ? "0.79" : "0.00"}
+              {seen ? "0.92" : "0.00"}
             </p>
             <div className="mt-6 h-3 w-full bg-ink/10">
               <div
@@ -607,8 +607,8 @@ export function ModelCard() {
 
             <dl className="mt-7 border-t border-ink/25">
               {[
-                ["Live deployed", "0.79", "text-rosso"],
-                ["Test per-body", "0.79", "text-ink"],
+                ["Live deployed", "0.92", "text-rosso"],
+                ["Test pooled", "0.92", "text-ink"],
                 ["Next-phase target", "0.95", "text-ash"],
               ].map(([k, v, c]) => (
                 <div
@@ -621,7 +621,7 @@ export function ModelCard() {
               ))}
             </dl>
             <p className="label mt-2 leading-[1.7] text-rosso">
-              Per-body route shipped 1 Dec 2026 — test MAE 0.0077, R² 0.79
+              Pooled ensemble shipped — test MAE 0.0052, R² 0.92
             </p>
 
             <p className="mt-6 text-[15px] leading-relaxed text-ink/70">
@@ -679,10 +679,10 @@ export function ModelCard() {
             <div className="mt-6 border border-ink/25 p-4">
               <p className="label text-rosso">Architecture</p>
               <p className="mt-2 text-[15px] leading-relaxed tracking-tight">
-                Hybrid · per-body LightGBM Cd + joint MLP Cl/A · <span className="num">71,811</span> MLP parameters ·{" "}
+                Ensemble · pooled ensemble Cd + joint MLP Cl/A · <span className="num">71,811</span> MLP parameters ·{" "}
                 <span className="num">39</span> Cd inputs (23 geometry deltas + 12 engineered
                 features + 4 estateback interactions) · <span className="num">4</span> outputs ·{" "}
-                <span className="num">0.21 ms</span> per prediction.
+                <span className="num">0.6 ms</span> per prediction.
               </p>
             </div>
           </div>
@@ -699,8 +699,8 @@ const PHASES = [
   {
     n: "Phase 01",
     title: "Baseline",
-    body: "Tabular and point-cloud baselines over 4,051 DrivAerNet++ designs. The per-body LightGBM route is deployed: live C_d R² is 0.79 on the test split (MAE 0.0077).",
-    meta: "Live · R² 0.79",
+    body: "Tabular and point-cloud baselines over 4,051 DrivAerNet++ designs. The pooled ensemble route is deployed: live C_d R² is 0.92 on the test split (MAE 0.0052).",
+    meta: "Live · R² 0.92",
     state: "done",
   },
   {
@@ -727,12 +727,12 @@ export function Roadmap() {
           <div>
             <p className="label text-rosso">06 — Roadmap</p>
             <h2 className="display mt-3 text-[clamp(1.8rem,4.4vw,3.9rem)]">
-              From 0.79 to 0.95
+              From 0.92 to 0.95
             </h2>
           </div>
           <p className="label max-w-[19rem] leading-[1.9] text-ash">
-            <span className="text-ink">0.79</span> live ·{" "}
-            <span className="text-ink">0.79</span> shipped per body (test) ·{" "}
+            <span className="text-ink">0.92</span> live ·{" "}
+            <span className="text-ink">0.92</span> shipped pooled (test) ·{" "}
             <span className="text-rosso">0.95</span> target
           </p>
         </div>
@@ -793,7 +793,7 @@ export function Roadmap() {
         </ol>
 
         <p className="label mt-6 leading-[1.9] text-ash">
-          Optimiser reference — C_d 0.2207 · +20.1 km range. That optimum sits inside the
+          Optimiser reference — C_d 0.2020 · +40.2 km range. That optimum sits inside the
           training C_d range of 0.200 – 0.320.
         </p>
       </div>

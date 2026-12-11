@@ -5,29 +5,29 @@ import { AIR_DENSITY } from "@/lib/physics";
 const BENCH_DATA = {
   test: {
     tag: "SHIPPED TEST SPLIT · 559 DESIGNS",
-    r2: "0.7921",
-    note: "Routing estatebacks to a dedicated 39-feature LightGBM cut test Cd MAE by 27% (0.0105 → 0.0077) and raised test R² from 0.6335 to 0.7921. Accuracy targets remain unmet on tabular features.",
-    pb: { est: ["0.8052", "80.5%"], not: ["0.7459", "74.6%"], fas: ["0.3992", "39.9%"] },
+    r2: "0.9168",
+    note: "The pooled 3-model ensemble (Spline/Poly2 Ridge + RBF SVR + pooled LightGBM) cut test Cd MAE to 0.0052 and raised test R² to 0.9168, from the per-body route's 0.0077 / 0.7921. Accuracy targets remain unmet, but the gap is now small.",
+    pb: { est: ["0.8716", "87.2%"], not: ["0.8678", "86.8%"], fas: ["0.8517", "85.2%"] },
     rows: [
-      ["Cd MAE · Per-Body LightGBM (Test)", "0.0077", "< 0.005", "miss", "Not met"],
-      ["Cd R² · Per-Body LightGBM (Test)", "0.7921", "> 0.96", "miss", "Not met"],
-      ["Estateback Cd R² / MAE (Test)", "0.8052 / 0.0062", "—", "info", "Per-body 39f"],
-      ["Notchback Cd R² / MAE (Test)", "0.7459 / 0.0074", "—", "info", "Global 39f"],
-      ["Fastback Cd R² / MAE (Test)", "0.3992 / 0.0098", "—", "info", "Global 39f"],
-      ["Hybrid Latency (Joint MLP 0.051 ms)", "0.21 ms", "< 2.0 ms", "met", "Met"],
-      ["Conformal 90% Coverage (Test)", "90.16% · ±0.0158", "≥ 90%", "met", "Met"],
-      ["Conformal 95% Coverage (Test)", "95.17% · ±0.0205", "≥ 95%", "met", "Met"],
+      ["Cd MAE · Pooled Ensemble (Test)", "0.0052", "< 0.005", "miss", "Not met"],
+      ["Cd R² · Pooled Ensemble (Test)", "0.9168", "> 0.96", "miss", "Not met"],
+      ["Estateback Cd R² / MAE (Test)", "0.8716 / 0.00503", "—", "info", "Pooled"],
+      ["Notchback Cd R² / MAE (Test)", "0.8678 / 0.00541", "—", "info", "Pooled"],
+      ["Fastback Cd R² / MAE (Test)", "0.8517 / 0.00527", "—", "info", "Pooled"],
+      ["Ensemble Latency (Joint MLP 0.051 ms)", "0.6 ms", "< 2.0 ms", "met", "Met"],
+      ["Conformal 90% Coverage (Test)", "90.16% · ±0.0107", "≥ 90%", "met", "Met"],
+      ["Conformal 95% Coverage (Test)", "95.17% · ±0.0136", "≥ 95%", "met", "Met"],
     ],
   },
   val: {
     tag: "VALIDATION SPLIT · 555 DESIGNS",
-    r2: "0.8074",
-    note: "On the 555-design validation split, per-body routing improved overall Cd MAE from 0.0103 to 0.0076 and R² from 0.6398 to 0.8074 (Estateback jumped from 0.1687 to 0.7963).",
-    pb: { est: ["0.7963", "79.6%"], not: ["0.5991 (base)", "59.9%"], fas: ["0.6664 (base)", "66.6%"] },
+    r2: "0.9042",
+    note: "On the 555-design validation split, the pooled ensemble reaches Cd MAE 0.0054 and R² 0.9042 — up from the per-body route's 0.0076 / 0.8074 (and the single-model baseline's 0.0103 / 0.6398).",
+    pb: { est: ["0.8442", "84.4%"], not: ["0.8584", "85.8%"], fas: ["0.8551", "85.5%"] },
     rows: [
-      ["Cd MAE · Per-Body LightGBM (Val)", "0.0076", "< 0.005", "miss", "Not met"],
-      ["Cd R² · Per-Body LightGBM (Val)", "0.8074", "> 0.96", "miss", "Not met"],
-      ["Baseline LightGBM Cd MAE / R²", "0.0103 / 0.6398", "< 0.005 / > 0.96", "miss", "Not met"],
+      ["Cd MAE · Pooled Ensemble (Val)", "0.0054", "< 0.005", "miss", "Not met"],
+      ["Cd R² · Pooled Ensemble (Val)", "0.9042", "> 0.96", "miss", "Not met"],
+      ["Per-Body Route Cd MAE / R² (Val)", "0.0076 / 0.8074", "< 0.005 / > 0.96", "miss", "Not met"],
       ["Baseline Cl R² (LightGBM)", "0.3822", "—", "info", "Weak"],
       ["Frontal Area R²", "0.999", "—", "met", "Met"],
       ["Joint MLP Latency (ONNX CPU)", "0.051 ms", "< 2.0 ms", "met", "Met"],
@@ -51,8 +51,8 @@ export function Benchmarks({
 
   // SAE J2263 bridge — computed from the LIVE Cd and frontal area from the
   // predictor, never from the sample's static numbers. At the defaults
-  // (Cd 0.2557, A 2.1966 m²) and 110 km/h this is C 0.3440 N/(m/s)²,
-  // 321.2 N, 9.81 kW.
+  // (Cd 0.2569, A 2.1966 m²) and 110 km/h this is C 0.3456 N/(m/s)²,
+  // 322.7 N, 9.86 kW.
   const vMs = speedKmh / 3.6;
   const cTerm = 0.5 * AIR_DENSITY * liveCd * liveFrontalArea;
   const forceN = cTerm * vMs * vMs;
@@ -298,16 +298,18 @@ export function Benchmarks({
             </div>
             <div className="mt-6 grid gap-6 sm:grid-cols-2">
               <p className="text-[15.5px] leading-[1.7] text-ink-2">
-                The shipped per-body route sits at a Cd MAE of 0.0077 and an R² of 0.79 on test
-                (the old single-model baselines were 0.0103 and 0.64 on validation). Lift is
-                genuinely hard to read off geometry alone — a coefficient of determination
-                between 0.30 and 0.38 across the heads — because the pressure distribution
-                depends on details the twenty-three parameters do not encode.
+                The shipped pooled ensemble sits at a Cd MAE of 0.0052 and an R² of 0.92 on test
+                (the old per-body route was 0.0077 and 0.79; the single-model baselines were
+                0.0103 and 0.64 on validation). Lift is genuinely hard to read off geometry
+                alone — a coefficient of determination between 0.30 and 0.38 across the
+                heads — because the pressure distribution depends on details the
+                twenty-three parameters do not encode.
               </p>
               <p className="text-[15.5px] leading-[1.7] text-ink-2">
                 Estateback was the weakest subgroup, with within-group R² of 0.01–0.18 under
-                the old global model; its own model lifts it to 0.81 on test, and fastback is
-                now the hardest split at 0.40. Frontal area, by contrast, is essentially
+                the old global model; the per-body route lifted it to 0.81, and the pooled
+                ensemble now puts all three bodies at 0.85–0.87 on test, with fastback the
+                hardest split at 0.85. Frontal area, by contrast, is essentially
                 solved at R² 0.999.
               </p>
             </div>

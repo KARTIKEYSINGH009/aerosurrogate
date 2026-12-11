@@ -90,7 +90,7 @@ export function TopBar() {
 
         <a href="#benchmarks" className="nav-status">
           <span className="pulse-dot" aria-hidden="true" />
-          <span>Test R² 0.79 · MAE 0.0077</span>
+          <span>Test R² 0.92 · MAE 0.0052</span>
         </a>
 
         <button

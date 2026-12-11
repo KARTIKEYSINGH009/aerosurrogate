@@ -47,9 +47,9 @@ export default function Tunnel() {
   const rafRef = useRef(0);
   const reduced = usePrefersReducedMotion();
 
-  // Live prediction from the in-browser hybrid model: the 6 sliders set
+  // Live prediction from the in-browser ensemble model: the 6 sliders set
   // their parameters, the other 17 stay pinned to sample design
-  // F_S_WWC_WM_520. At the defaults this is exactly Cd 0.2557 / Cl 0.0365 /
+  // F_S_WWC_WM_520. At the defaults this is exactly Cd 0.2569 / Cl 0.0365 /
   // frontal area 2.1966 m².
   const base = useMemo(() => predictAero(DEFAULT_DESIGN_PARAMS), []);
   const pred = useMemo(() => predictAero(params), [params]);
@@ -89,7 +89,7 @@ export default function Tunnel() {
   const run = () => {
     cancelAnimationFrame(rafRef.current);
     // Real inverse design: seeded random search + coordinate descent over
-    // all 23 parameters, judged by the hybrid model. Deterministic: the
+    // all 23 parameters, judged by the ensemble model. Deterministic: the
     // same start always returns the same optimum.
     const result = runInverseOptimization(designParamsToGeometry(params));
     setOptResult(result);
@@ -241,7 +241,7 @@ export default function Tunnel() {
               <p className="label mt-3 leading-[1.7] text-white/50">
                 {phase === "done" && optResult
                   ? `${optResult.trials} trials · ${Math.round(optResult.elapsedMs)} ms · 23-parameter search · the 3D car shows the 6-slider morph`
-                  : "Seeded random search + coordinate descent · all 23 parameters · judged by the hybrid model"}
+                  : "Seeded random search + coordinate descent · all 23 parameters · judged by the ensemble model"}
               </p>
             </div>
 
@@ -313,15 +313,15 @@ export default function Tunnel() {
                 <div className="mt-3 h-2 w-full bg-ink/10">
                   <div
                     className="h-full bg-rosso transition-[width] duration-700 ease-out"
-                    style={{ width: `${Math.round((0.79 / 0.95) * 100)}%` }}
+                    style={{ width: `${Math.round((0.92 / 0.95) * 100)}%` }}
                   />
                 </div>
                 <div className="label mt-2 flex justify-between text-ash">
-                  <span>0.79 live</span>
+                  <span>0.92 live</span>
                   <span>1.00</span>
                 </div>
                 <p className="label mt-3 leading-[1.7] text-ash">
-                  Per-body route shipped 1 Dec 2026 — Cd MAE 0.0077, R² 0.79 on the test split.
+                  Pooled ensemble shipped — Cd MAE 0.0052, R² 0.92 on the test split.
                 </p>
               </div>
             </div>

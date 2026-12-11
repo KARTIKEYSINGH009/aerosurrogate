@@ -16,7 +16,10 @@ import {
   CONFORMAL_COVERAGE_95,
   CONFORMAL_HALF_WIDTH_90,
   CONFORMAL_HALF_WIDTH_95,
+  SAMPLE_DESIGN_BODY,
 } from "@/lib/data";
+import { RAW_GEOMETRY_COLUMNS } from "@/lib/features";
+import type { WheelType } from "@/lib/pooledEnsemble";
 import { cruisingRangeKm, HIGHWAY_SPEED_KMH } from "@/lib/physics";
 import { runInverseOptimization, type OptimizationResult } from "@/lib/optimize";
 import { usePrefersReducedMotion } from "@/lib/hooks";
@@ -168,9 +171,13 @@ const easeInOut = (t: number) =>
 export function Console({
   params,
   onParamsChange,
+  wheel,
+  onWheelChange,
 }: {
   params: DesignParams;
   onParamsChange: (p: DesignParams) => void;
+  wheel: WheelType;
+  onWheelChange: (w: WheelType) => void;
 }) {
   const [mode, setMode] = useState<TunnelMode>("hero");
   const [phase, setPhase] = useState<"idle" | "running" | "done">("idle");
@@ -178,12 +185,12 @@ export function Console({
   const rafRef = useRef(0);
   const reduced = usePrefersReducedMotion();
 
-  // Live prediction from the in-browser hybrid model: the 6 sliders set
+  // Live prediction from the in-browser pooled ensemble: the 6 sliders set
   // their parameters, the other 17 stay pinned to sample design
-  // F_S_WWC_WM_520. At the defaults this is exactly Cd 0.2557 / Cl 0.0365 /
+  // F_S_WWC_WM_520. At the defaults this is exactly Cd 0.2569 / Cl 0.0365 /
   // frontal area 2.1966 m².
-  const base = useMemo(() => predictAero(DEFAULT_DESIGN_PARAMS), []);
-  const pred = useMemo(() => predictAero(params), [params]);
+  const base = useMemo(() => predictAero(DEFAULT_DESIGN_PARAMS, wheel), [wheel]);
+  const pred = useMemo(() => predictAero(params, wheel), [params, wheel]);
   const baseRange = useMemo(
     () => cruisingRangeKm(base.cd, base.frontalArea, HIGHWAY_SPEED_KMH),
     [base],
@@ -199,7 +206,7 @@ export function Console({
   const dRange = ((effRange - baseRange) / baseRange) * 100;
   const effCda = effCd * effArea;
 
-  const sensitivities = useMemo(() => computeLiveSensitivities(params), [params]);
+  const sensitivities = useMemo(() => computeLiveSensitivities(params, wheel), [params, wheel]);
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
@@ -209,6 +216,14 @@ export function Console({
     setOptResult(null);
     setMode("design");
     onParamsChange({ ...params, [k]: v });
+  };
+
+  const setWheel = (w: WheelType) => {
+    cancelAnimationFrame(rafRef.current);
+    setPhase("idle");
+    setOptResult(null);
+    setMode("design");
+    onWheelChange(w);
   };
 
   const reset = () => {
@@ -222,9 +237,15 @@ export function Console({
   const run = () => {
     cancelAnimationFrame(rafRef.current);
     // Real inverse design: seeded random search + coordinate descent over
-    // all 23 parameters, judged by the hybrid model. Deterministic: the
+    // all 23 parameters, judged by the pooled ensemble. Deterministic: the
     // same start always returns the same optimum.
-    const result = runInverseOptimization(designParamsToGeometry(params));
+    const result = runInverseOptimization(
+      designParamsToGeometry(params),
+      400,
+      RAW_GEOMETRY_COLUMNS,
+      SAMPLE_DESIGN_BODY,
+      wheel,
+    );
     setOptResult(result);
     if (reduced) {
       onParamsChange(OPTIMIZED_DESIGN_PARAMS);
@@ -279,7 +300,7 @@ export function Console({
             </h2>
           </div>
           <span className="mono" style={{ fontSize: 12, color: "var(--text-inverse-muted)" }}>
-            Live surrogate · per-body LightGBM + joint MLP
+            Live surrogate · pooled 3-model ensemble + joint MLP
           </span>
         </div>
 
@@ -314,6 +335,36 @@ export function Console({
                     onChange={(v) => set(spec.key, v)}
                   />
                 ))}
+              </div>
+
+              <div className="mt-5 border-t border-chamber-line pt-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-[13px] font-medium text-inverse">Wheel type</span>
+                  <span className="num text-[8.5px] tracking-[0.08em] text-inverse/40">
+                    WHEEL_TYPE · MODEL INPUT
+                  </span>
+                </div>
+                <div className="mt-3 flex gap-2">
+                  {(['WW', 'WWC', 'WWS'] as WheelType[]).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setWheel(w)}
+                      aria-pressed={wheel === w}
+                      className={`flex-1 rounded-md border px-2 py-2.5 font-mono text-[11px] font-medium tracking-[0.12em] transition-colors ${
+                        wheel === w
+                          ? "border-accent bg-accent text-white"
+                          : "border-chamber-line text-inverse/70 hover:border-inverse hover:text-inverse"
+                      }`}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+                <p className="label mt-2 leading-[1.7] text-inverse/50">
+                  The pooled ensemble takes wheel type as an input. The sample design
+                  runs WWC wheels; fastback data covers WWC and WWS.
+                </p>
               </div>
 
               <div className="mt-5 flex flex-wrap gap-2">
@@ -391,7 +442,7 @@ export function Console({
                     find the optimum.
                   </p>
                   <div className="label mt-3 border-t border-chamber-line pt-3 text-inverse/70">
-                    Seeded random search + coordinate descent · judged by the hybrid model
+                    Seeded random search + coordinate descent · judged by the pooled ensemble
                   </div>
                 </>
               )}
@@ -469,14 +520,14 @@ export function Console({
                 <MetricCard
                   k="Latency"
                   tag="t"
-                  v="0.21"
+                  v="0.6"
                   unit="ms"
                   sub="Single prediction · CPU"
                 />
               </div>
             </div>
 
-            {/* conformal interval strip — real LightGBM Cd intervals */}
+            {/* conformal interval strip — pooled-ensemble Cd intervals */}
             <div className="mt-auto rounded-lg border border-chamber-line bg-chamber-panel p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <PanelTitle>Split-Conformal Interval — CD</PanelTitle>
@@ -533,7 +584,7 @@ export function Console({
         <div className="mt-6 rounded-lg border border-chamber-line bg-chamber-panel p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <PanelTitle>Live Sensitivity — d(CD)/dP (Span Normalized)</PanelTitle>
-            <span className="label text-inverse/55">Recomputed from the hybrid model on every move</span>
+            <span className="label text-inverse/55">Recomputed from the pooled ensemble on every move</span>
           </div>
 
           <div className="mt-4 space-y-[3px]">

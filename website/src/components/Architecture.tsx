@@ -3,19 +3,19 @@ import { usePrefersReducedMotion } from "@/lib/hooks";
 
 const STEP_DATA = [
   {
-    tag: "INPUT VECTOR · 39 FEATURES",
-    text: "23 continuous morphing deltas from the DrivAer baseline (4,610 mm × 1,800 mm × 1,440 mm, fixed 2,785 mm wheelbase) expanded with 16 engineered features including diffuser-window and diffuser-trunklid interactions.",
+    tag: "INPUT VECTOR · 23 PARAMS + BODY & WHEEL",
+    text: "23 continuous morphing deltas from the DrivAer baseline (4,610 mm × 1,800 mm × 1,440 mm, fixed 2,785 mm wheelbase), plus body style and wheel type. The ensemble builds its own spline, interaction and subgroup features from them.",
     stat: "DrivAerNet++ · 4,051 designs",
   },
   {
-    tag: "PER-BODY HYBRID SURROGATE",
-    text: "Estateback designs route to a dedicated estateback-only 39f LightGBM model (0.8052 test R²); fastbacks and notchbacks use the global 39f LightGBM ported to plain TypeScript tree-walkers, paired with the 71,811-param ONNX joint MLP.",
-    stat: "0.21 ms hybrid · 0.051 ms MLP",
+    tag: "POOLED 3-MODEL ENSEMBLE",
+    text: "Spline/Poly2 Ridge + RBF SVR + pooled LightGBM (600 trees), OOF-blended 0.4457 / 0.1236 / 0.4308 — test R² 0.9168 — paired with the 71,811-param ONNX joint MLP for Cl and frontal area.",
+    stat: "~0.6 ms ensemble · 0.051 ms MLP",
   },
   {
     tag: "PREDICTIONS & IN-BROWSER OPTIMIZER",
-    text: "Outputs Cd, Cl, frontal area, 75 kWh EV highway range (455.8 km on F_S_WWC_WM_520), and test-calibrated conformal bounds (±0.0158 at 90%, ±0.0205 at 95%). Seeded random search + coordinate descent converges to Cd 0.2207 (+20.1 km) in 122 ms.",
-    stat: "493 trials · 122 ms in browser",
+    text: "Outputs Cd, Cl, frontal area, 75 kWh EV highway range (454.4 km on F_S_WWC_WM_520), and test-calibrated conformal bounds (±0.0107 at 90%, ±0.0136 at 95%). Seeded random search + coordinate descent converges to Cd 0.2020 (+40.2 km) in 219 ms.",
+    stat: "493 trials · 219 ms in browser",
   },
 ];
 
@@ -99,7 +99,7 @@ export function Architecture() {
           <div style={{ height: 1, background: "var(--border-light)", margin: "20px 0 14px" }} />
           <p style={{ margin: 0, fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.65 }}>
             Instead of queuing an overnight mesh-and-solve cycle for every styling tweak,
-            AeroSurrogate runs browser-native TypeScript LightGBM tree-walkers for Cd
+            AeroSurrogate runs a browser-native TypeScript pooled ensemble for Cd
             alongside a 71,811-parameter joint MLP for Cl, frontal area, and 75 kWh EV
             range.
           </p>
@@ -165,10 +165,10 @@ export function Architecture() {
                   }}
                 >
                   <span style={{ fontWeight: 600, color: "var(--accent)" }}>
-                    AeroSurrogate Hybrid Predictor
+                    AeroSurrogate Ensemble Predictor
                   </span>
                   <span className="mono" style={{ fontWeight: 600, color: "var(--accent)" }}>
-                    0.21 ms
+                    ~0.6 ms
                   </span>
                 </div>
                 <div className="bar-track">
@@ -198,9 +198,9 @@ export function Architecture() {
                 <span className="step-num">STAGE 0{i + 1}</span>
                 <span className="step-title">
                   {i === 0
-                    ? "23 Geometry Deltas + 16 Features"
+                    ? "23 Geometry Deltas + Body & Wheel"
                     : i === 1
-                      ? "Per-Body LightGBM + Joint MLP"
+                      ? "Pooled Ensemble + Joint MLP"
                       : "Aero Outputs + In-Browser Optimizer"}
                 </span>
               </button>

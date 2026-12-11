@@ -10,6 +10,7 @@
  */
 import { predictLocal } from '@/lib/predict';
 import { SAMPLE_DESIGN_BODY, SAMPLE_GEOMETRY } from '@/lib/data';
+import type { WheelType } from '@/lib/pooledEnsemble';
 import {
   aeroDragForceN,
   aeroPowerKw,
@@ -23,7 +24,7 @@ export const SAMPLE_DESIGN = {
   id: 'F_S_WWC_WM_520',
   bodyType: 'fastback',
   predicted: {
-    cd: 0.2557,
+    cd: 0.2569,
     cl: 0.0365,
     frontalArea: 2.1966, // m^2
   },
@@ -53,10 +54,10 @@ export const DATASET_STATS = {
 } as const;
 
 export const OPTIMIZER_RESULT = {
-  cd: 0.2207,
-  rangeDeltaKm: 20.1,
+  cd: 0.2020,
+  rangeDeltaKm: 40.2,
   trials: 493,
-  elapsedMs: 122,
+  elapsedMs: 219,
   trainingMinCd: 0.2,
   trainingMaxCd: 0.32,
 } as const;
@@ -69,10 +70,10 @@ export interface MeasuredMetricRow {
 }
 
 export const MEASURED_RESULTS: MeasuredMetricRow[] = [
-  { metric: 'Cd MAE', measured: '0.0077', target: '< 0.005', status: 'NOT MET' },
-  { metric: 'Cd R²', measured: '0.79', target: '> 0.96', status: 'NOT MET' },
+  { metric: 'Cd MAE', measured: '0.0052', target: '< 0.005', status: 'NOT MET' },
+  { metric: 'Cd R²', measured: '0.92', target: '> 0.96', status: 'NOT MET' },
   { metric: 'Cl R²', measured: '0.38', target: '—', status: 'INFO' },
-  { metric: 'Inference latency', measured: '0.21 ms', target: '< 2 ms', status: 'MET' },
+  { metric: 'Inference latency', measured: '0.6 ms', target: '< 2 ms', status: 'MET' },
   { metric: 'Conformal coverage (90% nom.)', measured: '90.16%', target: '≥ 90%', status: 'MET' },
   { metric: 'Conformal coverage (95% nom.)', measured: '95.17%', target: '≥ 95%', status: 'MET' },
 ];
@@ -172,7 +173,7 @@ export const DESIGN_SLIDERS: SliderSpec[] = [
  * Slider values are ABSOLUTE DrivAerNet++ parameter values (mm / deg deltas
  * from the baseline car), not offsets. The defaults are sample design
  * F_S_WWC_WM_520's own values, so the live model predicts exactly
- * Cd 0.2557 / Cl 0.0365 / A 2.1966 at the defaults.
+ * Cd 0.2569 / Cl 0.0365 / A 2.1966 at the defaults.
  */
 export const DEFAULT_DESIGN_PARAMS: DesignParams = {
   diffuserAngle: -6.94967,
@@ -185,21 +186,21 @@ export const DEFAULT_DESIGN_PARAMS: DesignParams = {
 
 /**
  * Morph target for the optimizer animation: the true best 6-slider design
- * from the live hybrid model (seeded random search + coordinate descent, 425
- * trials, other 17 params pinned to the sample), Cd 0.2483, down from the
- * sample's 0.2557. The reported optimum (Cd 0.2207, +20.1 km, 493 trials)
+ * from the live pooled ensemble (seeded random search + coordinate descent, 425
+ * trials, other 17 params pinned to the sample), Cd 0.2476, down from the
+ * sample's 0.2569. The reported optimum (Cd 0.2020, +40.2 km, 493 trials)
  * is the console's measured 23-parameter result and stays displayed as
  * such; this morph target is only the visible 6-slider end-state, and it
  * genuinely improves on the sample instead of Neon's invented values,
  * which the real model rated worse (Cd 0.2611).
  */
 export const OPTIMIZED_DESIGN_PARAMS: DesignParams = {
-  diffuserAngle: -6.0,
-  rearWindowAngle: -0.8,
-  windscreenAngle: 1.34,
-  roofHeight: -18.26,
-  carLength: 87.57,
-  rampAngle: 5.12,
+  diffuserAngle: -5.4,
+  rearWindowAngle: -0.7995,
+  windscreenAngle: 1.9025,
+  roofHeight: -29.2626,
+  carLength: 87.5716,
+  rampAngle: 6.7164,
 };
 
 export interface AeroPrediction {
@@ -219,15 +220,14 @@ const SLIDER_TO_GEOMETRY_KEY: Record<DesignParamKey, string> = {
 };
 
 /**
- * LIVE SURROGATE MODEL — the shipped hybrid running in this browser
- * (src/lib/predict.ts: per-body LightGBM Cd + joint MLP Cl and area).
+ * LIVE SURROGATE MODEL — the shipped pooled ensemble running in this browser
+ * (src/lib/predict.ts: pooled 3-model Cd ensemble + joint MLP Cl and area).
  * The 6 sliders set their parameters; the other 17 stay pinned to sample
- * design F_S_WWC_WM_520, a fastback, so Cd is routed to the global 39f
- * LightGBM. At the defaults this returns exactly
- * Cd 0.2557 / Cl 0.0365 / frontal area 2.1966 m².
+ * design F_S_WWC_WM_520, a fastback with WWC wheels. At the defaults this
+ * returns exactly Cd 0.2569 / Cl 0.0365 / frontal area 2.1966 m².
  */
-export function predictAero(params: DesignParams): AeroPrediction {
-  const result = predictLocal(designParamsToGeometry(params), SAMPLE_DESIGN_BODY);
+export function predictAero(params: DesignParams, wheel: WheelType = 'WWC'): AeroPrediction {
+  const result = predictLocal(designParamsToGeometry(params), SAMPLE_DESIGN_BODY, wheel);
   return { cd: result.cd, cl: result.cl, frontalArea: result.frontalAreaM2 };
 }
 
@@ -245,13 +245,14 @@ export function designParamsToGeometry(params: DesignParams): Record<string, num
  */
 export function computeLiveSensitivities(
   params: DesignParams,
+  wheel: WheelType = 'WWC',
 ): Array<{ key: DesignParamKey; label: string; impact: number; share: number }> {
   const entries = DESIGN_SLIDERS.map((spec) => {
     const eps = Math.max(spec.step, (spec.max - spec.min) * 0.01);
     const plus = { ...params, [spec.key]: Math.min(spec.max, params[spec.key] + eps) };
     const minus = { ...params, [spec.key]: Math.max(spec.min, params[spec.key] - eps) };
     const dCd = Math.abs(
-      predictAero(plus).cd - predictAero(minus).cd,
+      predictAero(plus, wheel).cd - predictAero(minus, wheel).cd,
     );
     const dP = Math.max(1e-5, plus[spec.key] - minus[spec.key]);
     const impact = (dCd / dP) * (spec.max - spec.min);

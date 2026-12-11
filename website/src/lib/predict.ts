@@ -1,21 +1,20 @@
 /**
- * Local prediction service: the shipped HYBRID model, running in this
- * browser with no WASM and no network.
- *   Cd  — per-body LightGBM (src/lib/lightgbm.ts), 39 estateback features,
- *         routed by body: estateback-only model for estateback designs,
- *         global model for fastback / notchback.
+ * Local prediction service: the shipped POOLED 3-MODEL ENSEMBLE, running in
+ * this browser with no WASM and no network.
+ *   Cd  — pooled ensemble (src/lib/pooledEnsemble.ts): Spline/Poly2 Ridge +
+ *         RBF SVR + pooled LightGBM, OOF-blended (weights 0.4457 / 0.1236 /
+ *         0.4308). Takes body_style and wheel_type as inputs.
  *   Cl, frontal area — the joint MLP (src/lib/mlp.ts), same weights as
  *         models/aerosurrogate_joint_mlp.onnx.
  * The [Cd, Cl, frontal area] triple is converted into the full result set
  * with the repo's EV physics (src/physics/ev_range.py) at 110 km/h.
  *
  * Shipped numbers are measured on the sealed 559-design test split:
- * Cd MAE 0.0077, R² 0.7921 (see benchmarks/estateback_test_eval_results.md).
- * The old val numbers (0.0076 / 0.8074) are not quoted as live.
+ * Cd MAE 0.00522, R² 0.9168 (val R² 0.9042).
  */
 import { predictGeometry } from './mlp';
-import { buildFeatureVector39, type BodyType } from './features';
-import { predictCdLightGBM } from './lightgbm';
+import { type BodyType } from './features';
+import { predictCdPooled, type WheelType } from './pooledEnsemble';
 import {
   aeroPowerKw,
   consumptionWhPerKm,
@@ -58,28 +57,31 @@ function toResult(
 }
 
 /**
- * Hybrid prediction: Cd from the per-body LightGBM, Cl and frontal area
- * from the joint MLP. `body` is the design's body_style; the sample design
- * F_S_WWC_WM_520 is a fastback, and the 6 sliders never change the body.
+ * Pooled-ensemble prediction: Cd from the pooled 3-model ensemble, Cl and
+ * frontal area from the joint MLP. `body` is the design's body_style and
+ * `wheel` its wheel_type; the sample design F_S_WWC_WM_520 is a fastback
+ * with WWC wheels, and the 6 sliders never change the body.
  */
 export function predictHybrid(
   geometry: Record<string, number>,
   body: BodyType = SAMPLE_DESIGN_BODY,
+  wheel: WheelType = 'WWC',
 ): { cd: number; cl: number; frontalAreaM2: number; latencyMs: number } {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const cd = predictCdLightGBM(buildFeatureVector39(geometry), body);
+  const cd = predictCdPooled(geometry, body, wheel);
   const { cl, frontalAreaM2 } = predictGeometry(geometry);
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return { cd, cl, frontalAreaM2, latencyMs: t1 - t0 };
 }
 
-/** Live prediction from the in-browser hybrid model. */
+/** Live prediction from the in-browser pooled ensemble. */
 export function predictLocal(
   geometry: Record<string, number>,
   body: BodyType = SAMPLE_DESIGN_BODY,
+  wheel: WheelType = 'WWC',
 ): PredictionResult {
-  const { cd, cl, frontalAreaM2, latencyMs } = predictHybrid(geometry, body);
-  return toResult(cd, cl, frontalAreaM2, latencyMs, 'hybrid-browser', true);
+  const { cd, cl, frontalAreaM2, latencyMs } = predictHybrid(geometry, body, wheel);
+  return toResult(cd, cl, frontalAreaM2, latencyMs, 'pooled-browser', true);
 }
 
 /**

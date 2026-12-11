@@ -7,7 +7,7 @@ export function Roadmap({ params }: { params: DesignParams }) {
       <div className="wrap">
         <div>
           <p className="eyebrow">04 · Roadmap &amp; Next Phase</p>
-          <h2 className="sec-h2">From Tabular Ceiling (0.79) to 3D Triplanes (0.95+)</h2>
+          <h2 className="sec-h2">From Pooled Ensemble (0.92) to 3D Triplanes (0.95+)</h2>
         </div>
 
         <div className="cards-3">
@@ -16,12 +16,12 @@ export function Roadmap({ params }: { params: DesignParams }) {
               PHASE 01 · SHIPPED
             </span>
             <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 400, letterSpacing: "0.01em" }}>
-              Per-Body Tabular Hybrid
+              Pooled Tabular Ensemble
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
-              39-feature LightGBM (global + estateback) in browser TypeScript + 71,811-param
-              ONNX joint MLP. Seeded optimizer reaches Cd 0.2207 (+20.1 km) in 122 ms inside
-              [0.200, 0.320].
+              Pooled 3-model ensemble (Spline/Poly2 Ridge + RBF SVR + LightGBM) in browser
+              TypeScript + 71,811-param ONNX joint MLP. Test R² 0.9168. Seeded optimizer
+              reaches Cd 0.2020 (+40.2 km) in 219 ms inside [0.200, 0.320].
             </p>
           </article>
 
@@ -33,9 +33,9 @@ export function Roadmap({ params }: { params: DesignParams }) {
               TripNet-Style 3D Triplane CNN
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
-              Tabular features plateau around 0.80–0.85 R². Stage 0 tests 128×128 orthogonal
-              mesh projections + 2D CNN on ~500 designs against a hard kill gate toward
-              TripNet&apos;s 0.957 benchmark.
+              The pooled tabular ensemble reaches R² 0.92; the remaining gap to 0.95 needs
+              the 3D shape itself. Stage 0 tests 128×128 orthogonal mesh projections + 2D
+              CNN on ~500 designs against a hard kill gate toward TripNet&apos;s 0.957 benchmark.
             </p>
           </article>
 
@@ -77,8 +77,8 @@ export function Roadmap({ params }: { params: DesignParams }) {
                 one feature volume
               </h3>
               <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
-                The plan to close the accuracy gap the Honest Read names: the tabular model
-                tops out at R² 0.79, and only a model that reads the 3D shape itself can reach
+                The plan to close the remaining accuracy gap: the pooled tabular ensemble
+                reaches R² 0.92, and only a model that reads the 3D shape itself can reach
                 0.95.
               </p>
               <p className="mt-4 text-[15px] leading-relaxed text-ink-2">
@@ -97,15 +97,15 @@ export function Roadmap({ params }: { params: DesignParams }) {
                 <div className="mt-3 h-2 w-full" style={{ background: "var(--bg-subtle)" }}>
                   <div
                     className="h-full bg-accent transition-[width] duration-700 ease-out"
-                    style={{ width: `${Math.round((0.79 / 0.95) * 100)}%` }}
+                    style={{ width: `${Math.round((0.92 / 0.95) * 100)}%` }}
                   />
                 </div>
                 <div className="label mt-2 flex justify-between text-ink-3">
-                  <span>0.79 live</span>
+                  <span>0.92 live</span>
                   <span>1.00</span>
                 </div>
                 <p className="label mt-3 leading-[1.7] text-ink-3">
-                  Per-body route shipped 1 Dec 2026 — Cd MAE 0.0077, R² 0.79 on the test split.
+                  Pooled ensemble — Cd MAE 0.0052, R² 0.92 on the test split.
                 </p>
               </div>
 
