@@ -320,13 +320,13 @@ export function Console({
         <div className="grid gap-6 pt-8 lg:grid-cols-12">
           {/* ---- left: geometry + search result ---- */}
           <div className="flex min-w-0 flex-col gap-6 lg:col-span-5">
-            <div className="rounded-lg border border-chamber-line bg-chamber-panel p-5">
+            <div className="flex flex-1 flex-col rounded-lg border border-chamber-line bg-chamber-panel p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <PanelTitle>Geometry &amp; Parameters</PanelTitle>
                 <span className="label text-inverse/55">6 of 23 parameters</span>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-4 flex flex-1 flex-col justify-between">
                 {DESIGN_SLIDERS.map((spec) => (
                   <SliderRow
                     key={spec.key}
