@@ -1,11 +1,11 @@
 /**
  * Exact AeroSurrogate project numbers, dataset reference, slider bounds,
- * and the live in-browser ONNX surrogate (src/lib/predict.ts).
+ * and the live in-browser surrogate (src/lib/predict.ts).
  *
- * Ported from the Neon Vite build into website/src/neon/. The placeholder
- * response-surface predictor is gone: Cd comes from the shipped per-body
- * LightGBM (src/lib/lightgbm.ts, routed by body), Cl and frontal area from
- * the repo's ONNX joint MLP, and every EV number from repo physics
+ * Ported from the Neon Vite build into website/src/neon/. Cd comes from
+ * the pooled 3-model ensemble (src/lib/pooledEnsemble.ts: spline/poly
+ * Ridge + SVR + LightGBM, test R2 0.9168), Cl and frontal area from the
+ * joint MLP (src/lib/mlp.ts), and every EV number from repo physics
  * (src/lib/physics.ts, ported from src/physics/ev_range.py).
  */
 import { predictLocal } from '@/lib/predict';
