@@ -527,6 +527,42 @@ export function Console({
               </div>
             </div>
 
+            {/* ---- live sensitivity (from the real hybrid model) ---- */}
+            <div className="rounded-lg border border-chamber-line bg-chamber-panel p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <PanelTitle>Live Sensitivity — d(CD)/dP (Span Normalized)</PanelTitle>
+                <span className="label text-inverse/55">Recomputed from the pooled ensemble on every move</span>
+              </div>
+
+              <div className="mt-4 space-y-[3px]">
+                {sensitivities.map((s) => (
+                  <div key={s.key} className="group flex items-center gap-3">
+                    <span className="label w-[38%] shrink-0 leading-[1.4] text-inverse/60 group-hover:text-inverse/80 sm:w-[30%]">
+                      {s.label}
+                    </span>
+                    <div className="relative h-[15px] flex-1 bg-inverse/[0.06]">
+                      <div
+                        className="absolute inset-y-[2px] bg-accent transition-[width] duration-300"
+                        style={{ left: "0%", width: `${Math.max(0.5, s.share * 100)}%` }}
+                      />
+                    </div>
+                    <span className="num w-[64px] shrink-0 text-right text-[11px] text-inverse/80">
+                      {s.impact.toFixed(4)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-chamber-line pt-3">
+                <span className="label text-inverse/60">
+                  baseline = sample design {SAMPLE_DESIGN.id} · Cd {base.cd.toFixed(4)}
+                </span>
+                <span className="num text-[13px] text-inverse">
+                  live Cd = <span className="text-accent-light">{pred.cd.toFixed(4)}</span>
+                </span>
+              </div>
+            </div>
+
             {/* conformal interval strip — pooled-ensemble Cd intervals */}
             <div className="mt-auto rounded-lg border border-chamber-line bg-chamber-panel p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -580,41 +616,6 @@ export function Console({
           </div>
         </div>
 
-        {/* ---- live sensitivity (from the real hybrid model) ---- */}
-        <div className="mt-6 rounded-lg border border-chamber-line bg-chamber-panel p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <PanelTitle>Live Sensitivity — d(CD)/dP (Span Normalized)</PanelTitle>
-            <span className="label text-inverse/55">Recomputed from the pooled ensemble on every move</span>
-          </div>
-
-          <div className="mt-4 space-y-[3px]">
-            {sensitivities.map((s) => (
-              <div key={s.key} className="group flex items-center gap-3">
-                <span className="label w-[38%] shrink-0 leading-[1.4] text-inverse/60 group-hover:text-inverse/80 sm:w-[30%]">
-                  {s.label}
-                </span>
-                <div className="relative h-[15px] flex-1 bg-inverse/[0.06]">
-                  <div
-                    className="absolute inset-y-[2px] bg-accent transition-[width] duration-300"
-                    style={{ left: "0%", width: `${Math.max(0.5, s.share * 100)}%` }}
-                  />
-                </div>
-                <span className="num w-[64px] shrink-0 text-right text-[11px] text-inverse/80">
-                  {s.impact.toFixed(4)}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-chamber-line pt-3">
-            <span className="label text-inverse/60">
-              baseline = sample design {SAMPLE_DESIGN.id} · Cd {base.cd.toFixed(4)}
-            </span>
-            <span className="num text-[13px] text-inverse">
-              live Cd = <span className="text-accent-light">{pred.cd.toFixed(4)}</span>
-            </span>
-          </div>
-        </div>
       </div>
     </section>
   );
